@@ -23,6 +23,19 @@ export async function POST(request: Request) {
 
     const body = await request.json() as { items?: unknown; delivery?: Record<string, unknown>; notes?: unknown };
     const validatedOrder = await validateOrderItems(Array.isArray(body.items) ? body.items : [], body.delivery ?? {});
+    const customerEmail =
+  typeof body.delivery?.email === "string"
+    ? body.delivery.email.trim().toLowerCase()
+    : "";
+
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+if (!customerEmail || !emailPattern.test(customerEmail)) {
+  return NextResponse.json(
+    { message: "Please enter a valid email address to receive your invoice." },
+    { status: 400 }
+  );
+}
     const amount = validatedOrder.total * 100;
     if (!Number.isSafeInteger(amount) || amount < 100) {
       return NextResponse.json({ message: "The payment amount must be at least ₹1.00." }, { status: 400 });

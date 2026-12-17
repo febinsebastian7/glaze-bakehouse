@@ -48,7 +48,15 @@ function mapOrder(order: OrderWithRelations): OrderRecord {
     totalGst: order.totalGst,
     gstRate: order.gstRate,
     deliveryCharge: order.deliveryCharge,
-    total: order.total,
+        total: order.total,
+
+    // Invoice tracking
+    invoiceNumber: order.invoiceNumber,
+    invoiceIssuedAt: order.invoiceIssuedAt?.toISOString() ?? null,
+    invoiceEmailStatus: order.invoiceEmailStatus,
+    invoiceEmailSentAt: order.invoiceEmailSentAt?.toISOString() ?? null,
+    invoiceEmailError: order.invoiceEmailError,
+
     specialNotes: order.specialNotes ?? undefined,
     paymentStatus: order.paymentStatus,
     paymentProvider: order.payment?.provider === PaymentProvider.RAZORPAY ? "RAZORPAY" : undefined,

@@ -77,8 +77,11 @@ export async function validateOrderItems(
   const fullName = text(deliveryInput.fullName, "Name", true, 120);
   const whatsapp = text(deliveryInput.whatsapp, "WhatsApp number", true, 30);
   if (!/^[+()\-\s\d]{7,30}$/.test(whatsapp)) throw new Error("Please enter a valid WhatsApp number.");
-  const email = text(deliveryInput.email, "Email", false, 254);
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Please enter a valid email address.");
+  const email = text(deliveryInput.email, "Email", true, 254).toLowerCase();
+
+if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  throw new Error("Please enter a valid email address.");
+}
 
   const fulfilment = deliveryInput.fulfilment === "PICKUP" ? "PICKUP" : "DELIVERY";
   const address = text(deliveryInput.address, "Address", fulfilment === "DELIVERY", 500);

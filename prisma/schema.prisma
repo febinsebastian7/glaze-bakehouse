@@ -30,6 +30,13 @@ enum PaymentStatus {
   REFUNDED
 }
 
+enum InvoiceEmailStatus {
+  NOT_SENT
+  SENDING
+  SENT
+  FAILED
+}
+
 enum PaymentProvider {
   RAZORPAY
 }
@@ -128,38 +135,44 @@ model Product {
 }
 
 model Order {
-  id                   String         @id @default(cuid())
-  orderNumber          String         @unique
-  trackingToken        String         @unique @default(cuid())
-  userId               String?
-  user                 User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
-  customerName         String
-  whatsapp             String
-  email                String?
-  fulfilment           FulfilmentType
-  addressLine          String?
-  area                 String?
-  pincode              String?
-  deliveryInstructions String?
-  latitude             Float?
-  longitude            Float?
-  deliveryDate         DateTime?
-  deliveryTime         String?
-  specialNotes         String?
-  subtotal             Int
-  cgst                 Int            @default(0)
-  sgst                 Int            @default(0)
-  totalGst             Int            @default(0)
-  gstRate              Int            @default(5)
-  deliveryCharge       Int
-  total                Int
-  status               OrderStatus    @default(PENDING_PAYMENT)
-  paymentStatus        PaymentStatus  @default(PENDING)
-  items                OrderItem[]
-  payment              Payment?
-  review               Review?
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
+  id                      String             @id @default(cuid())
+  orderNumber             String             @unique
+  trackingToken           String             @unique @default(cuid())
+  userId                  String?
+  user                    User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  customerName            String
+  whatsapp                String
+  email                   String?
+  fulfilment              FulfilmentType
+  addressLine             String?
+  area                    String?
+  pincode                 String?
+  deliveryInstructions    String?
+  latitude                Float?
+  longitude               Float?
+  deliveryDate            DateTime?
+  deliveryTime            String?
+  specialNotes            String?
+  subtotal                Int
+  cgst                    Int                @default(0)
+  sgst                    Int                @default(0)
+  totalGst                Int                @default(0)
+  gstRate                 Int                @default(5)
+  invoiceNumber           String?            @unique
+  invoiceIssuedAt         DateTime?
+  invoiceEmailStatus      InvoiceEmailStatus @default(NOT_SENT)
+  invoiceEmailAttemptedAt DateTime?
+  invoiceEmailSentAt      DateTime?
+  invoiceEmailError       String?
+  deliveryCharge          Int
+  total                   Int
+  status                  OrderStatus        @default(PENDING_PAYMENT)
+  paymentStatus           PaymentStatus      @default(PENDING)
+  items                   OrderItem[]
+  payment                 Payment?
+  review                  Review?
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
 }
 
 model OrderItem {
@@ -232,4 +245,10 @@ model CustomCakeRequest {
   status                 CustomCakeStatus @default(NEW)
   createdAt              DateTime         @default(now())
   updatedAt              DateTime         @updatedAt
+}
+
+model InvoiceSequence {
+  financialYear String   @id
+  lastNumber    Int      @default(0)
+  updatedAt     DateTime @updatedAt
 }

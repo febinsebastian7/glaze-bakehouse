@@ -77,9 +77,16 @@ export interface OrderRecord {
   cgst: number;
   sgst: number;
   totalGst: number;
-  gstRate: number;
+    gstRate: number;
   deliveryCharge: number;
   total: number;
+
+  // GST invoice tracking
+  invoiceNumber?: string | null;
+  invoiceIssuedAt?: string | null;
+  invoiceEmailStatus?: "NOT_SENT" | "SENDING" | "SENT" | "FAILED";
+  invoiceEmailSentAt?: string | null;
+  invoiceEmailError?: string | null;
   specialNotes?: string;
   paymentStatus: PaymentStatus;
   paymentProvider?: "RAZORPAY";
