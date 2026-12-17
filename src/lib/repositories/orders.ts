@@ -7,6 +7,7 @@ import { PaymentProvider, PaymentStatus, Prisma, type Order, type OrderItem, typ
 import type { ValidatedOrder } from "@/lib/commerce/validateOrder";
 import { prisma } from "@/lib/db/prisma";
 import type { OrderRecord } from "@/types/product";
+import { GST_RATE } from "@/lib/commerce/gst";
 
 type OrderWithRelations = Order & {
   items: OrderItem[];
@@ -42,6 +43,10 @@ function mapOrder(order: OrderWithRelations): OrderRecord {
       selectedOptions: item.selectedOptions as Record<string, string> | undefined,
     })),
     subtotal: order.subtotal,
+    cgst: order.cgst,
+    sgst: order.sgst,
+    totalGst: order.totalGst,
+    gstRate: order.gstRate,
     deliveryCharge: order.deliveryCharge,
     total: order.total,
     specialNotes: order.specialNotes ?? undefined,
@@ -86,6 +91,10 @@ export async function createPendingOrder(input: ValidatedOrder, specialNotes: st
             deliveryTime: input.delivery.deliveryTime,
             specialNotes: specialNotes || null,
             subtotal: input.subtotal,
+            cgst: input.cgst,
+            sgst: input.sgst,
+            totalGst: input.totalGst,
+            gstRate: GST_RATE,
             deliveryCharge: input.deliveryCharge,
             total: input.total,
             items: {

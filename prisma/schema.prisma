@@ -147,6 +147,10 @@ model Order {
   deliveryTime         String?
   specialNotes         String?
   subtotal             Int
+  cgst                 Int            @default(0)
+  sgst                 Int            @default(0)
+  totalGst             Int            @default(0)
+  gstRate              Int            @default(5)
   deliveryCharge       Int
   total                Int
   status               OrderStatus    @default(PENDING_PAYMENT)

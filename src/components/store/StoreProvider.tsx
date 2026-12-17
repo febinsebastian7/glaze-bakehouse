@@ -30,6 +30,10 @@ interface StoreContextValue {
   cartCount: number;
   cartItems: Array<{ product: Product; quantity: number; specialInstructions?: string }>;
   subtotal: number;
+  cgst: number;
+  sgst: number;
+  totalGst: number;
+  gstRate: number;
   deliveryCharge: number;
   total: number;
   cartOpen: boolean;
@@ -202,15 +206,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const product = products.find((candidate) => candidate.id === item.productId);
     return product ? [{ product, quantity: item.quantity, specialInstructions: item.specialInstructions }] : [];
   }), [cart, products]);
-  const subtotal = useMemo(() => cartItems.reduce((sum, item) => sum + item.product.price * item.quantity, 0), [cartItems]);
+  const subtotal = useMemo(
+    () => cartItems.reduce(
+      (sum, item) => sum + item.product.price * item.quantity,
+      0
+    ),
+    [cartItems]
+  );
+
+  const gstRate = 5;
+
+  const cgst = Math.round(subtotal * 2.5 / 100);
+  const sgst = Math.round(subtotal * 2.5 / 100);
+  const totalGst = cgst + sgst;
+
   // Keep browser totals aligned with the server's current complimentary-delivery policy.
   const deliveryCharge = 0;
-  const total = subtotal + deliveryCharge;
+
+  const total = subtotal + totalGst + deliveryCharge;
 
   const value = useMemo<StoreContextValue>(() => ({
-    products, productsLoading, productsError, reviewsLoading, reviewsError, cart, cartCount: cart.reduce((sum, item) => sum + item.quantity, 0), cartItems, subtotal, deliveryCharge, total, cartOpen, checkout, checkoutNotes, orders, reviews,
+    products, productsLoading, productsError, reviewsLoading, reviewsError,
+    cart, cartCount: cart.reduce((sum, item) => sum + item.quantity, 0),
+    cartItems, subtotal, cgst, sgst, totalGst, gstRate,
+    deliveryCharge, total, cartOpen, checkout, checkoutNotes, orders, reviews,
     addToCart, setCartQuantity, removeFromCart, clearCart, setCartOpen, updateCheckout, setCheckoutNotes, resetCheckout, refreshProducts, refreshPublicReviews, refreshAdminProducts, refreshAdminOrders, refreshAdminReviews, upsertProduct, removeProduct, updateOrderStatus, updateReview, deleteReview,
-  }), [products, productsLoading, productsError, reviewsLoading, reviewsError, cart, cartItems, subtotal, deliveryCharge, total, cartOpen, checkout, checkoutNotes, orders, reviews, addToCart, setCartQuantity, removeFromCart, clearCart, updateCheckout, resetCheckout, refreshProducts, refreshPublicReviews, refreshAdminProducts, refreshAdminOrders, refreshAdminReviews, upsertProduct, removeProduct, updateOrderStatus, updateReview, deleteReview]);
+  }), [products, productsLoading, productsError, reviewsLoading, reviewsError, cart, cartItems, subtotal, cgst, sgst, totalGst, gstRate, deliveryCharge, total, cartOpen, checkout, checkoutNotes, orders, reviews, addToCart, setCartQuantity, removeFromCart, clearCart, updateCheckout, resetCheckout, refreshProducts, refreshPublicReviews, refreshAdminProducts, refreshAdminOrders, refreshAdminReviews, upsertProduct, removeProduct, updateOrderStatus, updateReview, deleteReview]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

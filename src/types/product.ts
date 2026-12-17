@@ -74,6 +74,10 @@ export interface OrderRecord {
   delivery: DeliveryDetails;
   items: OrderLine[];
   subtotal: number;
+  cgst: number;
+  sgst: number;
+  totalGst: number;
+  gstRate: number;
   deliveryCharge: number;
   total: number;
   specialNotes?: string;

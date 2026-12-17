@@ -39,12 +39,21 @@ export async function POST(request: Request) {
       // keeps the checkout tied to the same account that created this order. This
       // also avoids a stale build-time browser variable selecting another account.
       return NextResponse.json({
-        key_id: process.env.RAZORPAY_KEY_ID,
-        order_id: providerOrder.orderId,
-        amount: providerOrder.amount,
-        currency: providerOrder.currency,
-        trackingToken: pendingOrder.trackingToken,
-      });
+  key_id: process.env.RAZORPAY_KEY_ID,
+  order_id: providerOrder.orderId,
+  amount: providerOrder.amount,
+  currency: providerOrder.currency,
+  trackingToken: pendingOrder.trackingToken,
+
+  pricing: {
+    subtotal: validatedOrder.subtotal,
+    cgst: validatedOrder.cgst,
+    sgst: validatedOrder.sgst,
+    totalGst: validatedOrder.totalGst,
+    deliveryCharge: validatedOrder.deliveryCharge,
+    total: validatedOrder.total,
+  },
+});
     } catch (error) {
       await markPaymentFailed(pendingOrder.id);
       throw error;
