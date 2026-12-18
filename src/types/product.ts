@@ -87,6 +87,7 @@ export interface OrderRecord {
   invoiceEmailStatus?: "NOT_SENT" | "SENDING" | "SENT" | "FAILED";
   invoiceEmailSentAt?: string | null;
   invoiceEmailError?: string | null;
+  invoiceEmailProviderId?: string | null;
   specialNotes?: string;
   paymentStatus: PaymentStatus;
   paymentProvider?: "RAZORPAY";

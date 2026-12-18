@@ -2,7 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
-  serverExternalPackages: ["firebase-admin"],
+  // PDFKit resolves its built-in Helvetica fonts from its own package at
+  // runtime. Keep it external so Vercel's Node.js function can find them.
+  serverExternalPackages: ["firebase-admin", "pdfkit"],
   images: {
     remotePatterns: [
       {

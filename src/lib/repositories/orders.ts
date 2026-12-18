@@ -56,6 +56,7 @@ function mapOrder(order: OrderWithRelations): OrderRecord {
     invoiceEmailStatus: order.invoiceEmailStatus,
     invoiceEmailSentAt: order.invoiceEmailSentAt?.toISOString() ?? null,
     invoiceEmailError: order.invoiceEmailError,
+    invoiceEmailProviderId: order.invoiceEmailProviderId,
 
     specialNotes: order.specialNotes ?? undefined,
     paymentStatus: order.paymentStatus,
@@ -189,6 +190,11 @@ export async function markRazorpayPaymentPaid(input: {
 
 export async function getOrderByTrackingToken(token: string) {
   const order = await prisma.order.findUnique({ where: { trackingToken: token }, include: { items: true, payment: true } });
+  return order ? mapOrder(order) : null;
+}
+
+export async function getOrderById(orderId: string) {
+  const order = await prisma.order.findUnique({ where: { id: orderId }, include: { items: true, payment: true } });
   return order ? mapOrder(order) : null;
 }
 

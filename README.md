@@ -40,6 +40,10 @@ Set `ORDER_NOTIFICATION_PROVIDER=FORMSPREE` and the private `FORMSPREE_ORDER_END
 
 Set the official Meta Cloud API values for WhatsApp and configure an email provider behind the `EmailService` interface. `WHATSAPP_BAKERY_RECIPIENT` is also the server-configured destination for the customer&apos;s order-tracking link on the confirmation page; no number is embedded in client code. Neither service sends messages until its credentials and production order workflow are configured and tested.
 
+### GST invoice email
+
+Set `RESEND_API_KEY` and `INVOICE_FROM_EMAIL` in Vercel for the Production environment. `INVOICE_FROM_EMAIL` must be one sender address on a domain verified in that same Resend account, for example `Glaze Bakehouse <invoices@your-verified-domain>`. Both values are read only inside the server-side invoice send operation; do not prefix either with `NEXT_PUBLIC_`. The signed Razorpay webhook and the checkout callback share one idempotent delivery path. Failed sends must be retried deliberately by a signed-in admin from `POST /api/admin/orders/:id/retry-invoice`; orders left as `SENDING` are deliberately not resent because Resend may already have accepted them.
+
 ### Customer reviews
 
 Reviews are persisted in PostgreSQL as pending by default. The server retains each customer&apos;s original text and, when `OPENAI_API_KEY` is configured, stores a conservative spelling/grammar cleanup separately. If OpenAI is unavailable, the original text is stored as the cleaned fallback so submission never fails. Only an authenticated admin can approve a review; public review pages and the home section request approved records only.

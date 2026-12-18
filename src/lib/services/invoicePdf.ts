@@ -83,7 +83,9 @@ function drawTableHeader(doc: PDFKit.PDFDocument, y: number) {
 }
 
 function drawFooter(doc: PDFKit.PDFDocument) {
-  const y = 806;
+  // Keep the caption inside PDFKit's configured content area. At the former
+  // position (806) PDFKit created a second page solely for this text.
+  const y = 765;
 
   line(doc, PAGE.left, y, PAGE.right, y);
 

@@ -164,6 +164,7 @@ model Order {
   invoiceEmailAttemptedAt DateTime?
   invoiceEmailSentAt      DateTime?
   invoiceEmailError       String?
+  invoiceEmailProviderId  String?
   deliveryCharge          Int
   total                   Int
   status                  OrderStatus        @default(PENDING_PAYMENT)

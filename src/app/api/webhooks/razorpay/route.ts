@@ -4,6 +4,10 @@ import { databaseConfigured } from "@/lib/db/prisma";
 import { getOrderForProviderOrder, markRazorpayPaymentPaid } from "@/lib/repositories/orders";
 import { verifyRazorpayWebhook } from "@/lib/services/payment";
 import { notifyBakeryOfConfirmedOrder } from "@/lib/services/orderNotifications";
+import { deliverInvoiceEmail } from "@/lib/services/invoiceDelivery";
+
+// This route can render a PDF attachment after a verified payment.
+export const runtime = "nodejs";
 
 export async function POST(request: Request) {
   try {
@@ -39,6 +43,10 @@ export async function POST(request: Request) {
         console.error("Could not deliver a verified Razorpay order to Formspree.", error);
       }
     }
+    // The browser callback can be skipped when the customer closes checkout.
+    // This uses the same atomic claim as that callback, so concurrent delivery
+    // paths still result in one invoice email attempt.
+    await deliverInvoiceEmail(result.order.id);
     return NextResponse.json({ received: true });
   } catch (error) {
     console.error("Could not process Razorpay webhook.", error);

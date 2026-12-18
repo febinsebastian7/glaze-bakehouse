@@ -1,7 +1,7 @@
 
 import { NextResponse } from "next/server";
 
-import { databaseConfigured, prisma } from "@/lib/db/prisma";
+import { databaseConfigured } from "@/lib/db/prisma";
 import {
   getOrderForProviderOrder,
   markRazorpayPaymentPaid,
@@ -11,14 +11,16 @@ import {
   verifyRazorpaySignature,
 } from "@/lib/services/payment";
 import { notifyBakeryOfConfirmedOrder } from "@/lib/services/orderNotifications";
-import { issueInvoiceNumber } from "@/lib/services/invoiceNumber";
-import { sendCustomerInvoice } from "@/lib/services/customerInvoiceEmail";
+import { deliverInvoiceEmail } from "@/lib/services/invoiceDelivery";
 
 interface VerificationPayload {
   razorpay_payment_id?: unknown;
   razorpay_order_id?: unknown;
   razorpay_signature?: unknown;
 }
+
+// PDFKit and the Resend SDK run in the Node.js runtime, never an Edge runtime.
+export const runtime = "nodejs";
 
 export async function POST(request: Request) {
   if (!databaseConfigured) {
@@ -106,83 +108,13 @@ export async function POST(request: Request) {
       }
     }
 
-    // Atomically claim the invoice email attempt.
-    // Only one simultaneous request can change NOT_SENT/FAILED to SENDING.
-    let invoiceEmailStatus = result.order.invoiceEmailStatus ?? "NOT_SENT";
-
-    if (invoiceEmailStatus !== "SENT") {
-      const claim = await prisma.order.updateMany({
-        where: {
-          id: result.order.id,
-          paymentStatus: "PAID",
-          invoiceEmailStatus: {
-            in: ["NOT_SENT", "FAILED"],
-          },
-        },
-        data: {
-          invoiceEmailStatus: "SENDING",
-          invoiceEmailAttemptedAt: new Date(),
-          invoiceEmailError: null,
-        },
-      });
-
-      if (claim.count === 1) {
-        try {
-          const invoiceNumber = await issueInvoiceNumber(result.order.id);
-
-          const invoiceOrder = {
-            ...result.order,
-            invoiceNumber,
-            invoiceIssuedAt:
-              result.order.invoiceIssuedAt ?? new Date().toISOString(),
-          };
-
-          await sendCustomerInvoice(invoiceOrder);
-
-          await prisma.order.update({
-            where: { id: result.order.id },
-            data: {
-              invoiceEmailStatus: "SENT",
-              invoiceEmailSentAt: new Date(),
-              invoiceEmailError: null,
-            },
-          });
-
-          invoiceEmailStatus = "SENT";
-        } catch (error) {
-          const errorMessage =
-            error instanceof Error
-              ? error.message.slice(0, 1000)
-              : "Unknown invoice email error";
-
-          console.error("Customer invoice email failed:", error);
-
-          await prisma.order.update({
-            where: { id: result.order.id },
-            data: {
-              invoiceEmailStatus: "FAILED",
-              invoiceEmailError: errorMessage,
-            },
-          });
-
-          invoiceEmailStatus = "FAILED";
-        }
-      } else {
-        // Another request already sent, is sending, or has changed this order.
-        const latestOrder = await prisma.order.findUnique({
-          where: { id: result.order.id },
-          select: { invoiceEmailStatus: true },
-        });
-
-        invoiceEmailStatus = latestOrder?.invoiceEmailStatus ?? "NOT_SENT";
-      }
-    }
+    const invoiceEmail = await deliverInvoiceEmail(result.order.id);
 
     return NextResponse.json({
       success: true,
       trackingToken: result.order.trackingToken,
       notificationSent,
-      invoiceEmailStatus,
+      invoiceEmailStatus: invoiceEmail.status,
     });
   } catch (error) {
     console.error("Could not verify Razorpay payment.", error);
