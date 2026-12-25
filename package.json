@@ -24,7 +24,8 @@
     "react-dom": "19.2.8",
     "resend": "^6.48.0",
     "svg-to-pdfkit": "^0.1.8",
-    "tailwind-merge": "^3.6.0"
+    "tailwind-merge": "^3.6.0",
+    "twilio": "^6.4.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

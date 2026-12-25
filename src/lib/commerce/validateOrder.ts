@@ -3,6 +3,7 @@ import "server-only";
 import { ProductAvailability, type Product as DatabaseProduct } from "@prisma/client";
 
 import { calculateGST } from "@/lib/commerce/gst";
+import { inferProductTaxClassification, type TaxClassification } from "@/lib/commerce/taxClassification";
 import { prisma } from "@/lib/db/prisma";
 import type { DeliveryDetails } from "@/types/product";
 
@@ -13,7 +14,7 @@ export interface UntrustedLineItem {
 }
 
 export type ValidatedOrder = {
-  items: Array<{ product: DatabaseProduct; quantity: number; specialInstructions?: string }>;
+  items: Array<{ product: DatabaseProduct; quantity: number; specialInstructions?: string; taxClassification: TaxClassification | null }>;
   delivery: DeliveryDetails;
   subtotal: number;
   cgst: number;
@@ -119,7 +120,12 @@ if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     if (!product || product.availability !== ProductAvailability.AVAILABLE) {
       throw new Error("One or more items in your bag are no longer available.");
     }
-    return { product, quantity: line.quantity, specialInstructions: line.specialInstructions || undefined };
+    return {
+      product,
+      quantity: line.quantity,
+      specialInstructions: line.specialInstructions || undefined,
+      taxClassification: inferProductTaxClassification(product),
+    };
   });
 
   const highestPreparationHours = Math.max(

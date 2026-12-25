@@ -37,6 +37,17 @@ enum InvoiceEmailStatus {
   FAILED
 }
 
+enum InvoiceSupplyType {
+  INTRA_STATE
+  INTER_STATE
+}
+
+enum ManualInvoiceSource {
+  OFFLINE
+  WHATSAPP
+  PHONE
+}
+
 enum PaymentProvider {
   RAZORPAY
 }
@@ -185,6 +196,8 @@ model OrderItem {
   productName     String
   productImageUrl String?
   selectedOptions Json?
+  hsnCode         String?
+  gstRate         Int?
   unitPrice       Int
   quantity        Int
   createdAt       DateTime @default(now())
@@ -252,4 +265,61 @@ model InvoiceSequence {
   financialYear String   @id
   lastNumber    Int      @default(0)
   updatedAt     DateTime @updatedAt
+}
+
+model ManualInvoice {
+  id                   String              @id @default(cuid())
+  invoiceNumber        String              @unique
+  financialYear        String
+  source               ManualInvoiceSource @default(OFFLINE)
+  customerName         String
+  customerPhone        String
+  customerEmail        String?
+  billingAddress       String?
+  customerGstin        String?
+  supplyType           InvoiceSupplyType
+  subtotal             Int
+  discount             Int                @default(0)
+  taxableAmount        Int
+  deliveryCharge       Int                @default(0)
+  deliveryGstRate      Int                @default(0)
+  deliveryCgst         Int                @default(0)
+  deliverySgst         Int                @default(0)
+  deliveryIgst         Int                @default(0)
+  cgst                 Int                @default(0)
+  sgst                 Int                @default(0)
+  igst                 Int                @default(0)
+  totalGst             Int                @default(0)
+  grandTotal           Int
+  pdf                  Bytes
+  pdfGeneratedAt       DateTime
+  createdByUid         String?
+  items                ManualInvoiceItem[]
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  @@index([createdAt])
+}
+
+model ManualInvoiceItem {
+  id              String        @id @default(cuid())
+  manualInvoiceId String
+  manualInvoice   ManualInvoice @relation(fields: [manualInvoiceId], references: [id], onDelete: Cascade)
+  productId       String?
+  description     String
+  quantity        Int
+  unitPrice       Int
+  lineSubtotal    Int
+  discountAmount  Int
+  taxableAmount   Int
+  hsnCode         String
+  gstRate         Int
+  cgst            Int           @default(0)
+  sgst            Int           @default(0)
+  igst            Int           @default(0)
+  totalGst        Int           @default(0)
+  lineTotal       Int
+  createdAt       DateTime      @default(now())
+
+  @@index([manualInvoiceId])
 }

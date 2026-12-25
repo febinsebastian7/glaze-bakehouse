@@ -40,6 +40,8 @@ function mapOrder(order: OrderWithRelations): OrderRecord {
       image: item.productImageUrl ?? undefined,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
+      hsnCode: item.hsnCode ?? undefined,
+      gstRate: item.gstRate ?? undefined,
       selectedOptions: item.selectedOptions as Record<string, string> | undefined,
     })),
     subtotal: order.subtotal,
@@ -107,12 +109,14 @@ export async function createPendingOrder(input: ValidatedOrder, specialNotes: st
             deliveryCharge: input.deliveryCharge,
             total: input.total,
             items: {
-              create: input.items.map(({ product, quantity, specialInstructions }) => ({
+              create: input.items.map(({ product, quantity, specialInstructions, taxClassification }) => ({
                 productId: product.id,
                 productName: product.name,
                 productImageUrl: product.primaryImageUrl,
                 unitPrice: product.price,
                 quantity,
+                hsnCode: taxClassification?.hsnCode ?? null,
+                gstRate: taxClassification?.gstRate ?? null,
                 ...(specialInstructions ? { selectedOptions: { specialInstructions } } : {}),
               })),
             },

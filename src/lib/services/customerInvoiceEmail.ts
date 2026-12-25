@@ -5,6 +5,8 @@ import { Resend } from "resend";
 import type { OrderRecord } from "@/types/product";
 import { generateInvoicePdf } from "@/lib/services/invoicePdf";
 
+const INVOICE_EMAIL_LOGO_URL = "https://glazebakehouse.com/brand/icon-512.png";
+
 export class InvoiceEmailDeliveryUncertainError extends Error {
   constructor(message = "Resend did not confirm whether the invoice email was accepted.") {
     super(message);
@@ -75,16 +77,55 @@ export async function sendCustomerInvoice(order: OrderRecord) {
         to: order.customer.email,
         subject: `Your Glaze Bakehouse Invoice - ${order.invoiceNumber}`,
         html: `
-          <div style="font-family: Arial, sans-serif; color: #38251C; max-width: 600px; margin: auto;">
-            <h2 style="color: #4B3023;">Thank you for choosing Glaze Bakehouse!</h2>
-            <p>Hi ${escapeHtml(order.customer.fullName)},</p>
-            <p>Your payment has been confirmed, and your invoice is attached to this email.</p>
-            <p><strong>Invoice Number:</strong> ${escapeHtml(order.invoiceNumber)}</p>
-            <p><strong>Order Number:</strong> ${escapeHtml(order.orderNumber)}</p>
-            <p><strong>Amount Paid:</strong> Rs. ${order.total.toFixed(2)}</p>
-            <p>We appreciate your order. We hope every bite makes your day sweeter!</p>
-            <p style="color: #817367;">Glaze Bakehouse<br/>Mysuru, Karnataka</p>
-          </div>
+          <!doctype html>
+          <html lang="en">
+            <body style="margin: 0; padding: 0; background-color: #FBF1E9; color: #38251C; font-family: Arial, Helvetica, sans-serif;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width: 100%; background-color: #FBF1E9;">
+                <tr>
+                  <td align="center" style="padding: 32px 16px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width: 100%; max-width: 600px; background-color: #FFFCF9; border: 1px solid #E8DCD2;">
+                      <tr>
+                        <td align="center" style="padding: 28px 24px 20px; background-color: #FBF1E9; border-bottom: 1px solid #E8DCD2;">
+                          <img src="${INVOICE_EMAIL_LOGO_URL}" width="88" alt="Glaze Bakehouse logo" style="display: block; width: 88px; height: 88px; margin: 0 auto; border: 0; outline: none; text-decoration: none;" />
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 32px 32px 12px; color: #38251C; font-size: 16px; line-height: 24px;">
+                          <h1 style="margin: 0 0 16px; color: #4B3023; font-family: Georgia, 'Times New Roman', serif; font-size: 27px; font-weight: 600; line-height: 34px;">Thank you for choosing Glaze Bakehouse!</h1>
+                          <p style="margin: 0 0 16px;">Hi ${escapeHtml(order.customer.fullName)},</p>
+                          <p style="margin: 0 0 24px;">Your payment has been confirmed, and your GST invoice is attached to this email.</p>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 0 32px;">
+                          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width: 100%; background-color: #FBF1E9; border: 1px solid #E8DCD2;">
+                            <tr>
+                              <td style="padding: 14px 16px 4px; color: #817367; font-size: 12px; line-height: 18px;">INVOICE NUMBER</td>
+                              <td align="right" style="padding: 14px 16px 4px; color: #4B3023; font-size: 14px; font-weight: 700; line-height: 18px;">${escapeHtml(order.invoiceNumber)}</td>
+                            </tr>
+                            <tr>
+                              <td style="padding: 4px 16px; color: #817367; font-size: 12px; line-height: 18px;">ORDER NUMBER</td>
+                              <td align="right" style="padding: 4px 16px; color: #38251C; font-size: 14px; line-height: 18px;">${escapeHtml(order.orderNumber)}</td>
+                            </tr>
+                            <tr>
+                              <td style="padding: 4px 16px 14px; color: #817367; font-size: 12px; line-height: 18px;">AMOUNT PAID</td>
+                              <td align="right" style="padding: 4px 16px 14px; color: #4B3023; font-size: 16px; font-weight: 700; line-height: 20px;">Rs. ${order.total.toFixed(2)}</td>
+                            </tr>
+                          </table>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 28px 32px 32px; color: #38251C; font-size: 16px; line-height: 24px;">
+                          <p style="margin: 0 0 16px;">We appreciate your order. We hope every bite makes your day sweeter!</p>
+                          <p style="margin: 0; color: #817367; font-size: 14px; line-height: 21px;">Glaze Bakehouse<br/>Mysuru, Karnataka</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </body>
+          </html>
         `,
         attachments: [
           {

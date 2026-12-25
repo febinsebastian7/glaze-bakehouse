@@ -1,7 +1,37 @@
-import Link from "next/link";
-
 import Footer from "@/components/footer/Footer";
 import Navbar from "@/components/navbar/Navbar";
 import PageIntro from "@/components/storefront/PageIntro";
 
-export default function AboutPage() { return <><Navbar /><main><PageIntro eyebrow="About Glaze" title={<>Baked for <span className="font-script text-[var(--caramel)]">real moments.</span></>}>Glaze Bakehouse is built around the small, meaningful parts of celebration: a thoughtful flavour, a careful finish and a cake made especially for the people around it.</PageIntro><section className="container-glaze grid gap-4 pb-16 md:grid-cols-3"><article className="rounded-[1.5rem] bg-[var(--sage)] p-7"><p className="glaze-eyebrow text-[var(--cocoa)]/60">01</p><h2 className="mt-5 font-display text-3xl">Thoughtful ingredients</h2><p className="mt-4 text-sm leading-7 text-[var(--cocoa)]/65">The ingredient story and sourcing details can grow here as Glaze shares them.</p></article><article className="rounded-[1.5rem] bg-[var(--cream-light)] p-7"><p className="glaze-eyebrow text-[var(--caramel)]">02</p><h2 className="mt-5 font-display text-3xl">Careful hands</h2><p className="mt-4 text-sm leading-7 text-[var(--cocoa)]/65">From the first whisk to the final flourish, every piece is considered with intent.</p></article><article className="rounded-[1.5rem] bg-[var(--cocoa)] p-7 text-[var(--cream-light)]"><p className="glaze-eyebrow text-[var(--honey)]">03</p><h2 className="mt-5 font-display text-3xl">Your celebration</h2><p className="mt-4 text-sm leading-7 text-white/65">Choose from the collection or begin a cake shaped around the occasion.</p><Link href="/custom-cake" className="mt-6 inline-block text-[9px] font-semibold uppercase tracking-[.14em] text-[var(--honey)]">Create a custom cake →</Link></article></section></main><Footer /></> }
+export default function AboutPage() {
+  return (
+    <>
+      <Navbar />
+      <main>
+        <PageIntro
+          eyebrow="Our Story"
+          title={<>Baked from a dream, <span className="font-script text-[var(--caramel)]">made with love.</span></>}
+        >
+          A small passion that grew into the Glaze Bakehouse we are proud to share today.
+        </PageIntro>
+
+        <section className="container-glaze pb-16 md:pb-24">
+          <article className="grid overflow-hidden rounded-[2rem] bg-[var(--sage)] md:grid-cols-[0.32fr_1fr]">
+            <div className="flex min-h-44 flex-col justify-between bg-[var(--cocoa)] p-7 text-[var(--cream-light)] md:min-h-full md:p-10">
+              <p className="glaze-eyebrow text-[var(--honey)]">Since April 2024</p>
+              <p className="mt-10 font-display text-4xl leading-[0.88]">Our<br /><span className="font-script text-[var(--honey)]">Story.</span></p>
+            </div>
+
+            <div className="p-7 sm:p-9 md:p-12">
+              <div className="max-w-2xl space-y-5 text-sm leading-7 text-[var(--cocoa)]/72">
+                <p>Glaze Bakehouse began in April 2024, driven by a passion for baking and the dream of creating something of our own. What started as a love for desserts has grown into a brand where creativity meets craftsmanship.</p>
+                <p>Every custom cake and dessert gives us an opportunity to explore new ideas and bring someone&apos;s vision to life. The trust our clients place in us and the creative freedom they give us have made this journey truly special.</p>
+                <p>Today, we&apos;re grateful for how far we&apos;ve come and excited for everything that&apos;s yet to be created. At Glaze, every creation is made with passion, care and a little bit of love.</p>
+              </div>
+            </div>
+          </article>
+        </section>
+      </main>
+      <Footer />
+    </>
+  );
+}

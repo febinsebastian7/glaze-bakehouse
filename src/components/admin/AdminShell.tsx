@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CakeSlice, ClipboardList, Flower2, LayoutDashboard, Menu, MoreHorizontal, PackageOpen, Settings, Sparkles, Star, X } from "lucide-react";
+import { CakeSlice, ClipboardList, Flower2, LayoutDashboard, Menu, MoreHorizontal, PackageOpen, ReceiptText, Settings, Sparkles, Star, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
@@ -14,6 +14,7 @@ const links = [
   { href: "/admin/desserts", label: "Desserts", icon: Sparkles },
   { href: "/admin/fresh-today", label: "Fresh Today", icon: PackageOpen },
   { href: "/admin/orders", label: "Orders", icon: ClipboardList },
+  { href: "/admin/invoices/create", label: "Create invoice", icon: ReceiptText },
   { href: "/admin/reviews", label: "Reviews", icon: Star },
   { href: "/admin/custom-cakes", label: "Custom cake requests", icon: Flower2 },
   { href: "/admin/flavours", label: "Flavours", icon: PackageOpen },

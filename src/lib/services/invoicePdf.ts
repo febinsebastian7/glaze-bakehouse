@@ -5,6 +5,8 @@ import PDFDocument from "pdfkit";
 import SVGtoPDF from "svg-to-pdfkit";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import type { ManualInvoiceSource } from "@prisma/client";
+import type { ManualInvoiceTotals } from "@/lib/commerce/manualInvoice";
 import type { OrderRecord } from "@/types/product";
 
 const C = {
@@ -74,12 +76,140 @@ function drawTableHeader(doc: PDFKit.PDFDocument, y: number) {
   doc.font("Helvetica-Bold").fontSize(8).fillColor(C.brown);
 
   doc.text("#", 49, y + 9, { width: 20 });
-  doc.text("ITEM DESCRIPTION", 76, y + 9, { width: 235 });
-  doc.text("QTY", 324, y + 9, { width: 35, align: "center" });
-  doc.text("RATE", 375, y + 9, { width: 75, align: "right" });
-  doc.text("AMOUNT", 464, y + 9, { width: 81, align: "right" });
+  doc.text("ITEM DESCRIPTION", 76, y + 9, { width: 196 });
+  doc.text("HSN", 277, y + 9, { width: 58, align: "center" });
+  doc.text("QTY", 342, y + 9, { width: 35, align: "center" });
+  doc.text("RATE", 386, y + 9, { width: 72, align: "right" });
+  doc.text("AMOUNT", 466, y + 9, { width: 79, align: "right" });
 
   return y + 27;
+}
+
+type InvoicePdfItem = {
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  hsnCode?: string | null;
+  gstRate?: number | null;
+  selectedOptions?: Record<string, string>;
+};
+
+type InvoicePdfData = {
+  invoiceNumber: string;
+  invoiceIssuedAt: string;
+  customer: {
+    name: string;
+    phone: string;
+    email?: string | null;
+    address?: string | null;
+    gstin?: string | null;
+  };
+  detailsHeading: string;
+  referenceLabel: string;
+  reference: string;
+  sourceLabel: string;
+  paymentLabel: string;
+  fulfilmentLabel: string;
+  items: InvoicePdfItem[];
+  subtotal: number;
+  discount: number;
+  taxableAmount: number;
+  deliveryCharge: number;
+  deliveryGstRate: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  totalGst: number;
+  grandTotal: number;
+  totalLabel: string;
+};
+
+export type ManualInvoicePdfInput = {
+  invoiceNumber: string;
+  invoiceIssuedAt: string;
+  source: ManualInvoiceSource;
+  customer: InvoicePdfData["customer"];
+  supplyType: "INTRA_STATE" | "INTER_STATE";
+  totals: ManualInvoiceTotals;
+};
+
+function manualSourceLabel(source: ManualInvoiceSource) {
+  if (source === "WHATSAPP") return "Manual WhatsApp order";
+  if (source === "PHONE") return "Manual phone order";
+  return "Manual offline order";
+}
+
+function onlineInvoicePdfData(order: OrderRecord): InvoicePdfData {
+  const delivery = order.delivery as unknown as Record<string, unknown>;
+  return {
+    invoiceNumber: order.invoiceNumber ?? "",
+    invoiceIssuedAt: order.invoiceIssuedAt ?? order.createdAt,
+    customer: {
+      name: order.customer.fullName,
+      phone: order.customer.whatsapp,
+      email: order.customer.email || null,
+      address: typeof delivery.address === "string" ? delivery.address : null,
+    },
+    detailsHeading: "ORDER DETAILS",
+    referenceLabel: "Order ID",
+    reference: order.orderNumber,
+    sourceLabel: "Website order",
+    paymentLabel: `Payment: ${order.paymentProvider ?? "Online"} / PAID`,
+    fulfilmentLabel: delivery.deliveryDate
+      ? `Delivery / pickup: ${delivery.deliveryDate} ${delivery.deliveryTime ?? ""}`
+      : "Delivery / pickup: As confirmed",
+    items: order.items.map((item) => ({
+      description: item.productName,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      hsnCode: item.hsnCode ?? null,
+      gstRate: item.gstRate ?? null,
+      selectedOptions: item.selectedOptions,
+    })),
+    subtotal: order.subtotal,
+    discount: 0,
+    taxableAmount: order.subtotal,
+    deliveryCharge: order.deliveryCharge,
+    deliveryGstRate: 0,
+    cgst: order.cgst,
+    sgst: order.sgst,
+    igst: 0,
+    totalGst: order.totalGst,
+    grandTotal: order.total,
+    totalLabel: "TOTAL PAID",
+  };
+}
+
+function manualInvoicePdfData(input: ManualInvoicePdfInput): InvoicePdfData {
+  return {
+    invoiceNumber: input.invoiceNumber,
+    invoiceIssuedAt: input.invoiceIssuedAt,
+    customer: input.customer,
+    detailsHeading: "INVOICE DETAILS",
+    referenceLabel: "Order source",
+    reference: manualSourceLabel(input.source),
+    sourceLabel: "Manual tax invoice",
+    paymentLabel: "Payment: Recorded offline (not Razorpay)",
+    fulfilmentLabel: input.supplyType === "INTER_STATE" ? "Tax: IGST (inter-state supply)" : "Tax: CGST + SGST (intra-state supply)",
+    items: input.totals.items.map((item) => ({
+      description: item.description,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      hsnCode: item.hsnCode,
+      gstRate: item.gstRate,
+    })),
+    subtotal: input.totals.subtotal,
+    discount: input.totals.discount,
+    taxableAmount: input.totals.taxableAmount,
+    deliveryCharge: input.totals.deliveryCharge,
+    deliveryGstRate: input.totals.deliveryGstRate,
+    cgst: input.totals.cgst,
+    sgst: input.totals.sgst,
+    igst: input.totals.igst,
+    totalGst: input.totals.totalGst,
+    grandTotal: input.totals.grandTotal,
+    totalLabel: "INVOICE TOTAL",
+  };
 }
 
 function drawFooter(doc: PDFKit.PDFDocument) {
@@ -111,6 +241,16 @@ export async function generateInvoicePdf(
     throw new Error("Cannot generate an invoice for an unpaid order.");
   }
 
+  return renderInvoicePdf(onlineInvoicePdfData(order));
+}
+
+/** Generates the same approved layout for a persisted manual tax invoice. */
+export async function generateManualInvoicePdf(input: ManualInvoicePdfInput): Promise<Buffer> {
+  return renderInvoicePdf(manualInvoicePdfData(input));
+}
+
+async function renderInvoicePdf(invoice: InvoicePdfData): Promise<Buffer> {
+
   const logoPath = path.join(
     process.cwd(),
     "public",
@@ -131,7 +271,7 @@ export async function generateInvoicePdf(
       },
       bufferPages: true,
       info: {
-        Title: `Invoice ${order.invoiceNumber}`,
+        Title: `Invoice ${invoice.invoiceNumber}`,
         Author: BUSINESS.name,
       },
     });
@@ -167,14 +307,12 @@ export async function generateInvoicePdf(
     doc.font("Helvetica-Bold")
       .fontSize(14)
       .fillColor(C.brown)
-      .text("ORDER INVOICE", 365, 53, {
+      .text("TAX INVOICE", 365, 53, {
         width: 174,
         align: "right",
       });
 
-    const invoiceDate = new Date(
-      order.invoiceIssuedAt ?? order.createdAt
-    ).toLocaleDateString("en-IN", {
+    const invoiceDate = new Date(invoice.invoiceIssuedAt).toLocaleDateString("en-IN", {
       day: "2-digit",
       month: "short",
       year: "numeric",
@@ -183,7 +321,7 @@ export async function generateInvoicePdf(
     doc.font("Helvetica")
       .fontSize(8)
       .fillColor(C.dark)
-      .text(`Invoice No.: ${order.invoiceNumber}`, 345, 82, {
+      .text(`Invoice No.: ${invoice.invoiceNumber}`, 345, 82, {
         width: 194,
         align: "right",
       })
@@ -191,7 +329,7 @@ export async function generateInvoicePdf(
         width: 194,
         align: "right",
       })
-      .text("Payment Status: PAID", 345, 112, {
+      .text(invoice.sourceLabel, 345, 112, {
         width: 194,
         align: "right",
       });
@@ -200,7 +338,7 @@ export async function generateInvoicePdf(
 
     // CUSTOMER AND ORDER DETAILS
     const infoY = 169;
-    const infoHeight = 91;
+    const infoHeight = 104;
     const gap = 10;
     const columnWidth = (PAGE.width - gap) / 2;
 
@@ -218,17 +356,14 @@ export async function generateInvoicePdf(
       .fontSize(8.5)
       .fillColor(C.brown)
       .text("BILLED TO", 53, 181)
-      .text("ORDER DETAILS", 313, 181);
-
-    const delivery = order.delivery as unknown as Record<string, unknown>;
+      .text(invoice.detailsHeading, 313, 181);
 
     const customerLines = [
-      order.customer.fullName,
-      order.customer.whatsapp,
-      order.customer.email || "Email not provided",
-      typeof delivery.address === "string"
-        ? delivery.address
-        : "Delivery address not available",
+      invoice.customer.name,
+      invoice.customer.phone,
+      invoice.customer.email || "Email not provided",
+      invoice.customer.address || "Billing / delivery address not provided",
+      invoice.customer.gstin ? `GSTIN: ${invoice.customer.gstin}` : "",
     ];
 
     doc.font("Helvetica")
@@ -244,14 +379,9 @@ export async function generateInvoicePdf(
     });
 
     const orderLines = [
-      `Order ID: ${order.orderNumber}`,
-      `Payment method: ${order.paymentProvider ?? "Online"}`,
-      `Payment reference: ${order.paymentId ?? "Not available"}`,
-      `Delivery / pickup: ${
-        delivery.deliveryDate
-          ? `${delivery.deliveryDate} ${delivery.deliveryTime ?? ""}`
-          : "As confirmed"
-      }`,
+      `${invoice.referenceLabel}: ${invoice.reference}`,
+      invoice.paymentLabel,
+      invoice.fulfilmentLabel,
     ];
 
     orderLines.forEach((value, index) => {
@@ -266,11 +396,11 @@ export async function generateInvoicePdf(
     const tableX = PAGE.left;
     const tableWidth = PAGE.width;
     const descriptionX = 76;
-    const descriptionWidth = 235;
+    const descriptionWidth = 196;
 
-    let y = drawTableHeader(doc, 279);
+    let y = drawTableHeader(doc, 292);
 
-    order.items.forEach((item, index) => {
+    invoice.items.forEach((item, index) => {
       const options = item.selectedOptions
         ? Object.entries(item.selectedOptions)
             .filter(([, value]) => Boolean(value))
@@ -279,12 +409,12 @@ export async function generateInvoicePdf(
         : "";
 
       const description = options
-        ? `${item.productName}\n${options}`
-        : item.productName;
+        ? `${item.description}\n${options}`
+        : item.description;
 
       doc.font("Helvetica-Bold").fontSize(8.5);
 
-      const nameHeight = doc.heightOfString(item.productName, {
+      const nameHeight = doc.heightOfString(item.description, {
         width: descriptionWidth,
         lineGap: 2,
       });
@@ -323,7 +453,7 @@ export async function generateInvoicePdf(
       doc.font("Helvetica-Bold")
         .fontSize(8.5)
         .fillColor(C.dark)
-        .text(item.productName, descriptionX, y + topPadding, {
+        .text(item.description, descriptionX, y + topPadding, {
           width: descriptionWidth,
           lineGap: 2,
         });
@@ -342,20 +472,24 @@ export async function generateInvoicePdf(
       doc.font("Helvetica")
         .fontSize(8)
         .fillColor(C.dark)
-        .text(String(item.quantity), 324, y + topPadding, {
+        .text(item.hsnCode ?? "Unclassified", 277, y + topPadding, {
+          width: 58,
+          align: "center",
+        })
+        .text(String(item.quantity), 342, y + topPadding, {
           width: 35,
           align: "center",
         })
-        .text(money(item.unitPrice), 375, y + topPadding, {
-          width: 75,
+        .text(money(item.unitPrice), 386, y + topPadding, {
+          width: 72,
           align: "right",
         })
         .text(
           money(item.unitPrice * item.quantity),
-          464,
+          466,
           y + topPadding,
           {
-            width: 81,
+            width: 79,
             align: "right",
           }
         );
@@ -367,11 +501,15 @@ export async function generateInvoicePdf(
 
     // TOTALS: keep the entire summary together.
     const totalsRows = [
-      ["Subtotal", money(order.subtotal)],
-      ["Delivery charge", money(order.deliveryCharge)],
-      [`CGST (${order.gstRate / 2}%)`, money(order.cgst)],
-      [`SGST (${order.gstRate / 2}%)`, money(order.sgst)],
-      ["Total GST", money(order.totalGst)],
+      ["Subtotal", money(invoice.subtotal)],
+      ...(invoice.discount ? [["Discount", `- ${money(invoice.discount)}`]] : []),
+      ["Taxable amount", money(invoice.taxableAmount)],
+      ["Delivery charge", money(invoice.deliveryCharge)],
+      ...(invoice.deliveryCharge && invoice.deliveryGstRate ? [[`Delivery GST rate (${invoice.deliveryGstRate}%)`, "Applied"]] : []),
+      ...(invoice.cgst ? [["CGST", money(invoice.cgst)]] : []),
+      ...(invoice.sgst ? [["SGST", money(invoice.sgst)]] : []),
+      ...(invoice.igst ? [["IGST", money(invoice.igst)]] : []),
+      ["Total GST", money(invoice.totalGst)],
     ];
 
     const totalsHeight = totalsRows.length * 19 + 43;
@@ -404,8 +542,8 @@ export async function generateInvoicePdf(
     doc.font("Helvetica-Bold")
       .fontSize(9)
       .fillColor(C.brown)
-      .text("TOTAL PAID", 340, y + 10)
-      .text(money(order.total), 455, y + 10, {
+      .text(invoice.totalLabel, 340, y + 10)
+      .text(money(invoice.grandTotal), 455, y + 10, {
         width: 80,
         align: "right",
       });
@@ -424,7 +562,7 @@ export async function generateInvoicePdf(
     doc.font("Helvetica-Bold")
       .fontSize(10)
       .fillColor(C.brown)
-      .text("Thank you for your order!", 53, y + 11, {
+      .text("Thank you for choosing Glaze Bakehouse.", 53, y + 11, {
         width: 489,
         align: "center",
       });

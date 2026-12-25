@@ -1,9 +1,11 @@
 
 import "server-only";
 
+import type { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/db/prisma";
 
-function getFinancialYear(date: Date) {
+export function getFinancialYear(date: Date) {
   const year = date.getFullYear();
   const month = date.getMonth();
 
@@ -11,6 +13,25 @@ function getFinancialYear(date: Date) {
   const endYear = startYear + 1;
 
   return `${startYear}-${String(endYear).slice(-2)}`;
+}
+
+export async function reserveInvoiceNumber(transaction: Prisma.TransactionClient, issuedAt: Date) {
+  const financialYear = getFinancialYear(issuedAt);
+  const sequence = await transaction.invoiceSequence.upsert({
+    where: { financialYear },
+    create: {
+      financialYear,
+      lastNumber: 1,
+    },
+    update: {
+      lastNumber: { increment: 1 },
+    },
+  });
+
+  return {
+    financialYear,
+    invoiceNumber: `GB/${financialYear}/${String(sequence.lastNumber).padStart(5, "0")}`,
+  };
 }
 
 export async function issueInvoiceNumber(orderId: string) {
@@ -38,21 +59,7 @@ export async function issueInvoiceNumber(orderId: string) {
     }
 
     const now = new Date();
-    const financialYear = getFinancialYear(now);
-
-    const sequence = await transaction.invoiceSequence.upsert({
-      where: { financialYear },
-      create: {
-        financialYear,
-        lastNumber: 1,
-      },
-      update: {
-        lastNumber: { increment: 1 },
-      },
-    });
-
-    const invoiceNumber =
-      `GB/${financialYear}/${String(sequence.lastNumber).padStart(5, "0")}`;
+    const { invoiceNumber } = await reserveInvoiceNumber(transaction, now);
 
     await transaction.order.update({
       where: { id: orderId },

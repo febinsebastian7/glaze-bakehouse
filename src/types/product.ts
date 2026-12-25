@@ -63,6 +63,8 @@ export interface OrderLine {
   image?: string;
   quantity: number;
   unitPrice: number;
+  hsnCode?: string;
+  gstRate?: number;
   selectedOptions?: Record<string, string>;
 }
 

@@ -1,5 +1,10 @@
 import "server-only";
 
+import {
+  sendTwilioWhatsAppConfirmedOrder,
+  twilioWhatsAppConfigurationStatus,
+  twilioWhatsAppFailureDetails,
+} from "@/lib/services/twilioWhatsApp";
 import type { OrderRecord } from "@/types/product";
 
 export interface ConfirmedOrderNotificationService {
@@ -219,12 +224,32 @@ function confirmedOrderNotificationService(): ConfirmedOrderNotificationService 
   throw new Error(`Unsupported order notification provider: ${provider}.`);
 }
 
-/**
- * The order flow calls this after payment confirmation. Replace the provider
- * selected above with a WhatsApp implementation later without touching checkout.
- */
+async function notifyBakeryOfConfirmedOrderOnTwilio(order: OrderRecord) {
+  const configuration = twilioWhatsAppConfigurationStatus();
+  if (!configuration.configured) {
+    console.warn("Twilio WhatsApp owner notification skipped because it is not configured.", {
+      missing: configuration.missing,
+    });
+    return;
+  }
+
+  try {
+    await sendTwilioWhatsAppConfirmedOrder(order);
+  } catch (error) {
+    // Deliberately do not include the order, phone numbers, message body, or credentials in logs.
+    console.error("Twilio WhatsApp owner notification failed.", twilioWhatsAppFailureDetails(error));
+  }
+}
+
+/** Called only by the atomic first transition of a Razorpay payment to PAID. */
 export async function notifyBakeryOfConfirmedOrder(order: OrderRecord) {
-  return confirmedOrderNotificationService().sendConfirmedOrder(order);
+  const formspreeDelivery = confirmedOrderNotificationService().sendConfirmedOrder(order);
+  const twilioDelivery = notifyBakeryOfConfirmedOrderOnTwilio(order);
+
+  // Formspree retains its existing failure behavior; Twilio always resolves after
+  // logging its own safe failure detail, so it cannot block payment or invoicing.
+  const [formspreeResult] = await Promise.allSettled([formspreeDelivery, twilioDelivery]);
+  if (formspreeResult.status === "rejected") throw formspreeResult.reason;
 }
 
 /** Custom requests do not take payment, but are delivered through the same private Formspree endpoint. */
