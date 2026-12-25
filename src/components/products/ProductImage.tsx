@@ -13,6 +13,18 @@ type ProductImageProps = {
   priority?: boolean;
 };
 
+function canRenderProductImage(value: string | undefined): value is string {
+  if (!value) return false;
+  if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return true;
+
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && (url.hostname === "res.cloudinary.com" || url.hostname === "lh3.googleusercontent.com");
+  } catch {
+    return false;
+  }
+}
+
 export default function ProductImage({
   product,
   className = "",
@@ -21,7 +33,7 @@ export default function ProductImage({
 }: ProductImageProps) {
   const [imageFailed, setImageFailed] = useState(false);
 
-  if (product.image && !imageFailed) {
+  if (canRenderProductImage(product.image) && !imageFailed) {
     return <Image src={product.image} alt={product.name} fill sizes={sizes} priority={priority} onError={() => setImageFailed(true)} className={`object-cover ${className}`} />;
   }
 
