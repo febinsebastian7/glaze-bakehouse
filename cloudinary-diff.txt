@@ -1,0 +1,293 @@
+diff --git a/next.config.ts b/next.config.ts
+index 65487ad..9309298 100644
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -1,5 +1,7 @@
+ import type { NextConfig } from "next";
+ 
++const cloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
++
+ const nextConfig: NextConfig = {
+   reactCompiler: true,
+   // PDFKit resolves its built-in Helvetica fonts from its own package at
+@@ -10,6 +12,12 @@ const nextConfig: NextConfig = {
+       {
+         protocol: "https",
+         hostname: "res.cloudinary.com",
++        port: "",
++        // Product uploads are public image assets returned by Cloudinary's
++        // image upload endpoint. Restrict optimization to this account's
++        // delivery URLs instead of every path on the shared hostname.
++        pathname: cloudinaryCloudName ? `/${cloudinaryCloudName}/image/upload/**` : "/*/image/upload/**",
++        search: "",
+       },
+       {
+         protocol: "https",
+diff --git a/src/app/api/admin/uploads/route.ts b/src/app/api/admin/uploads/route.ts
+index 172f1ad..9da76a9 100644
+--- a/src/app/api/admin/uploads/route.ts
++++ b/src/app/api/admin/uploads/route.ts
+@@ -1,7 +1,7 @@
+ import { NextResponse } from "next/server";
+ 
+ import { AuthorizationError, requireAdmin } from "@/lib/auth/session";
+-import { type CloudinaryCollection, uploadCloudinaryImage } from "@/lib/services/cloudinary";
++import { CloudinaryConfigurationError, CloudinaryRequestError, isSupportedCloudinaryImageType, type CloudinaryCollection, uploadCloudinaryImage } from "@/lib/services/cloudinary";
+ 
+ export const runtime = "nodejs";
+ 
+@@ -17,12 +17,14 @@ export async function POST(request: Request) {
+     if (!(file instanceof File) || typeof collection !== "string" || !collections.has(collection as CloudinaryCollection)) {
+       return NextResponse.json({ message: "An image file and supported collection are required." }, { status: 400 });
+     }
+-    if (!permittedImageTypes.has(file.type)) return NextResponse.json({ message: "Please upload a JPG, PNG, WebP or AVIF image." }, { status: 400 });
++    if (!permittedImageTypes.has(file.type) || !isSupportedCloudinaryImageType(file.type)) return NextResponse.json({ message: "Please upload a JPG, PNG, WebP or AVIF image." }, { status: 400 });
+     if (file.size > 8 * 1024 * 1024) return NextResponse.json({ message: "Images must be smaller than 8 MB." }, { status: 400 });
+     const uploaded = await uploadCloudinaryImage(file, collection as CloudinaryCollection);
+     return NextResponse.json(uploaded, { status: 201 });
+   } catch (error) {
+     if (error instanceof AuthorizationError) return NextResponse.json({ message: error.message }, { status: error.status });
+-    return NextResponse.json({ message: error instanceof Error ? error.message : "Image upload could not be completed." }, { status: 503 });
++    if (error instanceof CloudinaryConfigurationError) return NextResponse.json({ message: error.message }, { status: 503 });
++    if (error instanceof CloudinaryRequestError) return NextResponse.json({ message: "Cloudinary could not upload this image. Please try again." }, { status: 502 });
++    return NextResponse.json({ message: error instanceof Error ? error.message : "Image upload could not be completed." }, { status: 400 });
+   }
+ }
+diff --git a/src/components/products/ProductImage.tsx b/src/components/products/ProductImage.tsx
+index eac0a6a..12380e1 100644
+--- a/src/components/products/ProductImage.tsx
++++ b/src/components/products/ProductImage.tsx
+@@ -13,6 +13,18 @@ type ProductImageProps = {
+   priority?: boolean;
+ };
+ 
++function canRenderProductImage(value: string | undefined): value is string {
++  if (!value) return false;
++  if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return true;
++
++  try {
++    const url = new URL(value);
++    return url.protocol === "https:" && (url.hostname === "res.cloudinary.com" || url.hostname === "lh3.googleusercontent.com");
++  } catch {
++    return false;
++  }
++}
++
+ export default function ProductImage({
+   product,
+   className = "",
+@@ -21,7 +33,7 @@ export default function ProductImage({
+ }: ProductImageProps) {
+   const [imageFailed, setImageFailed] = useState(false);
+ 
+-  if (product.image && !imageFailed) {
++  if (canRenderProductImage(product.image) && !imageFailed) {
+     return <Image src={product.image} alt={product.name} fill sizes={sizes} priority={priority} onError={() => setImageFailed(true)} className={`object-cover ${className}`} />;
+   }
+ 
+diff --git a/src/lib/commerce/productInput.ts b/src/lib/commerce/productInput.ts
+index 33fc82a..585a8ec 100644
+--- a/src/lib/commerce/productInput.ts
++++ b/src/lib/commerce/productInput.ts
+@@ -1,4 +1,5 @@
+ import type { ProductWriteInput } from "@/lib/repositories/products";
++import { isManagedCloudinaryPublicId } from "@/lib/services/cloudinary";
+ import type { Availability, ProductCategory } from "@/types/product";
+ 
+ const availability = new Set<Availability>(["AVAILABLE", "SOLD_OUT", "HIDDEN"]);
+@@ -13,6 +14,23 @@ function optionalString(value: unknown) {
+   return typeof value === "string" ? value.trim() || undefined : undefined;
+ }
+ 
++function isCloudinaryImageUrl(value: string) {
++  try {
++    const url = new URL(value);
++    return url.protocol === "https:" && url.hostname === "res.cloudinary.com" && url.port === "" && url.search === "" && url.hash === "" && /^\/[A-Za-z0-9_-]+\/image\/upload\//.test(url.pathname);
++  } catch {
++    return false;
++  }
++}
++
++function productImage(value: unknown) {
++  const image = optionalString(value);
++  if (!image) return undefined;
++  if (image.startsWith("/") && !image.startsWith("//") && !image.includes("\\")) return image;
++  if (isCloudinaryImageUrl(image)) return image;
++  throw new Error("Product images must use a public image path or a secure Cloudinary delivery URL.");
++}
++
+ function wholeNumber(value: unknown, label: string, min = 0) {
+   if (typeof value !== "number" || !Number.isInteger(value) || value < min) throw new Error(`${label} must be a whole number.`);
+   return value;
+@@ -25,6 +43,12 @@ export function validateProductInput(value: unknown): ProductWriteInput {
+   const productAvailability = input.availability;
+   if (typeof category !== "string" || !categories.has(category as ProductCategory)) throw new Error("A valid product category is required.");
+   if (typeof productAvailability !== "string" || !availability.has(productAvailability as Availability)) throw new Error("A valid availability value is required.");
++  const image = productImage(input.image);
++  const imagePublicId = optionalString(input.imagePublicId);
++  if (imagePublicId && (!image || !isCloudinaryImageUrl(image) || !isManagedCloudinaryPublicId(imagePublicId))) {
++    throw new Error("A Cloudinary image ID must belong to a managed Glaze Bakehouse upload.");
++  }
++
+   return {
+     slug: requiredString(input.slug, "Slug").toLowerCase(),
+     name: requiredString(input.name, "Name"),
+@@ -34,8 +58,8 @@ export function validateProductInput(value: unknown): ProductWriteInput {
+     flavour: optionalString(input.flavour),
+     size: optionalString(input.size),
+     preparationTime: optionalString(input.preparationTime),
+-    image: optionalString(input.image),
+-    imagePublicId: optionalString(input.imagePublicId),
++    image,
++    imagePublicId,
+     availability: productAvailability as Availability,
+     featured: input.featured === true,
+     freshToday: input.freshToday === true,
+diff --git a/src/lib/services/cloudinary.ts b/src/lib/services/cloudinary.ts
+index b0a6c66..5640cf4 100644
+--- a/src/lib/services/cloudinary.ts
++++ b/src/lib/services/cloudinary.ts
+@@ -3,13 +3,39 @@ import "server-only";
+ import { createHash } from "node:crypto";
+ 
+ export type CloudinaryCollection = "cakes" | "desserts" | "fresh-today" | "reviews" | "founder" | "custom-cakes";
+-type CloudinaryUpload = { secure_url: string; public_id: string };
++const collections = new Set<CloudinaryCollection>(["cakes", "desserts", "fresh-today", "reviews", "founder", "custom-cakes"]);
++const supportedImageTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
++const uploadTimeoutMs = 20_000;
++
++type CloudinaryUpload = { secure_url?: unknown; public_id?: unknown };
++type CloudinaryErrorResponse = { error?: { code?: unknown } };
++
++export class CloudinaryConfigurationError extends Error {
++  constructor() {
++    super("Cloudinary image uploads are not configured.");
++    this.name = "CloudinaryConfigurationError";
++  }
++}
++
++export class CloudinaryRequestError extends Error {
++  constructor(
++    public readonly operation: "upload" | "delete",
++    public readonly status?: number,
++  ) {
++    super(operation === "upload" ? "Cloudinary could not upload this image." : "Cloudinary could not remove this image.");
++    this.name = "CloudinaryRequestError";
++  }
++}
++
++function configurationValue(name: "CLOUDINARY_CLOUD_NAME" | "CLOUDINARY_API_KEY" | "CLOUDINARY_API_SECRET") {
++  return process.env[name]?.trim() ?? "";
++}
+ 
+ function getConfiguration() {
+-  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+-  const apiKey = process.env.CLOUDINARY_API_KEY;
+-  const apiSecret = process.env.CLOUDINARY_API_SECRET;
+-  if (!cloudName || !apiKey || !apiSecret) throw new Error("Cloudinary is not configured.");
++  const cloudName = configurationValue("CLOUDINARY_CLOUD_NAME");
++  const apiKey = configurationValue("CLOUDINARY_API_KEY");
++  const apiSecret = configurationValue("CLOUDINARY_API_SECRET");
++  if (!cloudName || !apiKey || !apiSecret || !/^[A-Za-z0-9_-]+$/.test(cloudName)) throw new CloudinaryConfigurationError();
+   return { cloudName, apiKey, apiSecret };
+ }
+ 
+@@ -19,11 +45,64 @@ function signature(parameters: Record<string, string>, apiSecret: string) {
+ }
+ 
+ export function cloudinaryConfiguration() {
+-  return { configured: Boolean(process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET) };
++  try {
++    getConfiguration();
++    return { configured: true };
++  } catch {
++    return { configured: false };
++  }
++}
++
++export function isSupportedCloudinaryImageType(type: string) {
++  return supportedImageTypes.has(type);
++}
++
++export function isManagedCloudinaryPublicId(value: string) {
++  return /^glaze-bakehouse\/(cakes|desserts|fresh-today|reviews|founder|custom-cakes)\/[A-Za-z0-9][A-Za-z0-9_.-]*(\/[A-Za-z0-9][A-Za-z0-9_.-]*)*$/.test(value);
++}
++
++function isCloudinaryDeliveryUrl(value: unknown, cloudName: string): value is string {
++  if (typeof value !== "string") return false;
++  try {
++    const url = new URL(value);
++    return url.protocol === "https:" && url.hostname === "res.cloudinary.com" && url.port === "" && url.search === "" && url.hash === "" && url.pathname.startsWith(`/${cloudName}/image/upload/`);
++  } catch {
++    return false;
++  }
++}
++
++async function sendCloudinaryRequest(operation: "upload" | "delete", cloudName: string, form: FormData) {
++  const controller = new AbortController();
++  const timeout = setTimeout(() => controller.abort(), uploadTimeoutMs);
++
++  try {
++    const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/${operation === "upload" ? "upload" : "destroy"}`, {
++      method: "POST",
++      body: form,
++      signal: controller.signal,
++    });
++    const body = await response.json().catch(() => null) as CloudinaryErrorResponse | CloudinaryUpload | null;
++
++    if (!response.ok) {
++      const providerCode = body && "error" in body && typeof body.error?.code === "number" ? body.error.code : undefined;
++      console.error("Cloudinary image request failed.", { operation, status: response.status, providerCode });
++      throw new CloudinaryRequestError(operation, response.status);
++    }
++    return body;
++  } catch (error) {
++    if (error instanceof CloudinaryRequestError) throw error;
++    console.error("Cloudinary image request could not be completed.", { operation, timedOut: controller.signal.aborted });
++    throw new CloudinaryRequestError(operation);
++  } finally {
++    clearTimeout(timeout);
++  }
+ }
+ 
+ export async function uploadCloudinaryImage(file: File, collection: CloudinaryCollection) {
+-  if (!file.type.startsWith("image/")) throw new Error("Please select an image file.");
++  if (!collections.has(collection)) throw new Error("A supported image collection is required.");
++  if (!isSupportedCloudinaryImageType(file.type)) throw new Error("Please select a JPG, PNG, WebP or AVIF image.");
++  if (file.size > 8 * 1024 * 1024) throw new Error("Images must be smaller than 8 MB.");
++
+   const { cloudName, apiKey, apiSecret } = getConfiguration();
+   const timestamp = Math.floor(Date.now() / 1000).toString();
+   const folder = `glaze-bakehouse/${collection}`;
+@@ -33,13 +112,19 @@ export async function uploadCloudinaryImage(file: File, collection: CloudinaryCo
+   form.set("timestamp", timestamp);
+   form.set("folder", folder);
+   form.set("signature", signature({ folder, timestamp }, apiSecret));
+-  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: "POST", body: form });
+-  if (!response.ok) throw new Error("Cloudinary could not upload this image.");
+-  const result = await response.json() as CloudinaryUpload;
+-  return { url: result.secure_url, publicId: result.public_id };
++  const result = await sendCloudinaryRequest("upload", cloudName, form) as CloudinaryUpload | null;
++  const url = result?.secure_url;
++  const publicId = result?.public_id;
++  if (!isCloudinaryDeliveryUrl(url, cloudName) || typeof publicId !== "string" || !isManagedCloudinaryPublicId(publicId)) {
++    console.error("Cloudinary returned an invalid upload response.", { operation: "upload" });
++    throw new CloudinaryRequestError("upload");
++  }
++  return { url, publicId };
+ }
+ 
+ export async function deleteCloudinaryImage(publicId: string) {
++  if (!isManagedCloudinaryPublicId(publicId)) throw new Error("Only managed Glaze Bakehouse Cloudinary images can be removed.");
++
+   const { cloudName, apiKey, apiSecret } = getConfiguration();
+   const timestamp = Math.floor(Date.now() / 1000).toString();
+   const form = new FormData();
+@@ -47,6 +132,5 @@ export async function deleteCloudinaryImage(publicId: string) {
+   form.set("api_key", apiKey);
+   form.set("timestamp", timestamp);
+   form.set("signature", signature({ public_id: publicId, timestamp }, apiSecret));
+-  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, { method: "POST", body: form });
+-  if (!response.ok) throw new Error("Cloudinary could not remove this image.");
++  await sendCloudinaryRequest("delete", cloudName, form);
+ }

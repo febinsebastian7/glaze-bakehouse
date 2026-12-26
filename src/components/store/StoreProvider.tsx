@@ -36,8 +36,11 @@ interface StoreContextValue {
   gstRate: number;
   deliveryCharge: number;
   total: number;
+  storeOpen: boolean;
+  storeAvailabilityLoading: boolean;
   cartOpen: boolean;
   checkout: DeliveryDetails;
+  checkoutRestored: boolean;
   checkoutNotes: string;
   orders: OrderRecord[];
   reviews: ReviewRecord[];
@@ -50,6 +53,8 @@ interface StoreContextValue {
   setCheckoutNotes: (notes: string) => void;
   resetCheckout: () => void;
   refreshProducts: () => Promise<void>;
+  refreshStoreAvailability: () => Promise<void>;
+  setStoreOpen: (isOpen: boolean) => void;
   refreshPublicReviews: () => Promise<void>;
   refreshAdminProducts: () => Promise<void>;
   refreshAdminOrders: () => Promise<void>;
@@ -83,6 +88,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [productsError, setProductsError] = useState("");
+  const [storeOpen, setStoreOpen] = useState(true);
+  const [storeAvailabilityLoading, setStoreAvailabilityLoading] = useState(true);
   // Server and first client render must agree. Restore browser-only drafts only
   // after hydration so a saved cart never causes a React hydration mismatch.
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -107,6 +114,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setProductsError(error instanceof Error ? error.message : "The catalogue could not be loaded.");
     } finally {
       setProductsLoading(false);
+    }
+  }, []);
+
+  const refreshStoreAvailability = useCallback(async () => {
+    setStoreAvailabilityLoading(true);
+    try {
+      const result = await responseJson<{ isOpen: boolean }>(await fetch("/api/store-availability", { cache: "no-store" }));
+      if (typeof result.isOpen === "boolean") setStoreOpen(result.isOpen);
+    } catch {
+      // The order and custom-cake APIs remain authoritative if this advisory
+      // storefront status check cannot be loaded.
+    } finally {
+      setStoreAvailabilityLoading(false);
     }
   }, []);
 
@@ -146,9 +166,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const load = window.setTimeout(() => { void refreshProducts(); void refreshPublicReviews(); }, 0);
+    const load = window.setTimeout(() => { void refreshProducts(); void refreshPublicReviews(); void refreshStoreAvailability(); }, 0);
     return () => window.clearTimeout(load);
-  }, [refreshProducts, refreshPublicReviews]);
+  }, [refreshProducts, refreshPublicReviews, refreshStoreAvailability]);
   useEffect(() => {
     const restore = window.setTimeout(() => {
       const savedCheckout = readStored<{ details: DeliveryDetails; notes: string }>(CHECKOUT_KEY, { details: emptyDeliveryDetails, notes: "" });
@@ -229,9 +249,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     products, productsLoading, productsError, reviewsLoading, reviewsError,
     cart, cartCount: cart.reduce((sum, item) => sum + item.quantity, 0),
     cartItems, subtotal, cgst, sgst, totalGst, gstRate,
-    deliveryCharge, total, cartOpen, checkout, checkoutNotes, orders, reviews,
-    addToCart, setCartQuantity, removeFromCart, clearCart, setCartOpen, updateCheckout, setCheckoutNotes, resetCheckout, refreshProducts, refreshPublicReviews, refreshAdminProducts, refreshAdminOrders, refreshAdminReviews, upsertProduct, removeProduct, updateOrderStatus, updateReview, deleteReview,
-  }), [products, productsLoading, productsError, reviewsLoading, reviewsError, cart, cartItems, subtotal, cgst, sgst, totalGst, gstRate, deliveryCharge, total, cartOpen, checkout, checkoutNotes, orders, reviews, addToCart, setCartQuantity, removeFromCart, clearCart, updateCheckout, resetCheckout, refreshProducts, refreshPublicReviews, refreshAdminProducts, refreshAdminOrders, refreshAdminReviews, upsertProduct, removeProduct, updateOrderStatus, updateReview, deleteReview]);
+    deliveryCharge, total, storeOpen, storeAvailabilityLoading, cartOpen, checkout, checkoutRestored: storageRestored, checkoutNotes, orders, reviews,
+    addToCart, setCartQuantity, removeFromCart, clearCart, setCartOpen, updateCheckout, setCheckoutNotes, resetCheckout, refreshProducts, refreshStoreAvailability, setStoreOpen, refreshPublicReviews, refreshAdminProducts, refreshAdminOrders, refreshAdminReviews, upsertProduct, removeProduct, updateOrderStatus, updateReview, deleteReview,
+  }), [products, productsLoading, productsError, reviewsLoading, reviewsError, cart, cartItems, subtotal, cgst, sgst, totalGst, gstRate, deliveryCharge, total, storeOpen, storeAvailabilityLoading, cartOpen, checkout, storageRestored, checkoutNotes, orders, reviews, addToCart, setCartQuantity, removeFromCart, clearCart, updateCheckout, resetCheckout, refreshProducts, refreshStoreAvailability, refreshPublicReviews, refreshAdminProducts, refreshAdminOrders, refreshAdminReviews, upsertProduct, removeProduct, updateOrderStatus, updateReview, deleteReview]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

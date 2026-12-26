@@ -14,7 +14,7 @@ const links = [
   { href: "/admin/desserts", label: "Desserts", icon: Sparkles },
   { href: "/admin/fresh-today", label: "Fresh Today", icon: PackageOpen },
   { href: "/admin/orders", label: "Orders", icon: ClipboardList },
-  { href: "/admin/invoices/create", label: "Create invoice", icon: ReceiptText },
+  { href: "/admin/custom-invoice", label: "Custom Invoice", icon: ReceiptText },
   { href: "/admin/reviews", label: "Reviews", icon: Star },
   { href: "/admin/custom-cakes", label: "Custom cake requests", icon: Flower2 },
   { href: "/admin/flavours", label: "Flavours", icon: PackageOpen },

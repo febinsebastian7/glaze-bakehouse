@@ -22,6 +22,7 @@ export default function CartPage() {
     totalGst,
     deliveryCharge,
     total,
+    storeOpen,
   } = useStore();
 
   return (
@@ -123,12 +124,12 @@ export default function CartPage() {
                 <span>{money(total)}</span>
               </div>
 
-              <Link
+              {storeOpen ? <Link
                 href="/checkout"
                 className="mt-6 flex h-12 items-center justify-center gap-2 rounded-full bg-[var(--caramel)] text-[9px] font-semibold uppercase tracking-[.15em] text-white hover:bg-[#ad672d]"
               >
                 Checkout <ArrowRight size={14} />
-              </Link>
+              </Link> : <p role="status" className="mt-6 rounded-xl bg-[#fff1ec] px-4 py-3 text-center text-sm leading-6 text-[#8b4935]">Currently Not Accepting Orders</p>}
 
               <Link
                 href="/desserts"

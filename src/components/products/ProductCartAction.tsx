@@ -13,11 +13,15 @@ type ProductCartActionProps = {
 
 /** Keeps the add/quantity interaction identical wherever a product is shown. */
 export default function ProductCartAction({ product, fullWidth = false }: ProductCartActionProps) {
-  const { cart, addToCart, setCartQuantity } = useStore();
+  const { cart, addToCart, setCartQuantity, storeOpen } = useStore();
   const cartItem = cart.find((item) => item.productId === product.id);
 
   if (product.availability !== "AVAILABLE") {
     return <span className="text-[8px] font-semibold uppercase tracking-[0.12em] text-[var(--cocoa)]/45">Sold out</span>;
+  }
+
+  if (!storeOpen) {
+    return <span className="text-[8px] font-semibold uppercase tracking-[0.12em] text-[#9b4e35]">Orders closed</span>;
   }
 
   if (cartItem) {

@@ -1,0 +1,29 @@
+ .env.example                                       |   7 [32m+[m
+ package-lock.json                                  |  57 [32m+++[m[31m-[m
+ package.json                                       |   3 [32m+[m[31m-[m
+ .../migration.sql                                  |  73 [32m+++++[m
+ prisma/schema.prisma                               |  70 [32m+++++[m
+ public/images/founder/owner.jpeg                   | Bin [31m0[m -> [32m720992[m bytes
+ src/app/(storefront)/about/page.tsx                |  36 [32m++[m[31m-[m
+ .../(storefront)/admin/invoices/create/page.tsx    |   5 [32m+[m
+ src/app/(storefront)/founder/page.tsx              |  48 [32m++[m[31m-[m
+ src/app/api/admin/invoices/[id]/pdf/route.ts       |  41 [32m+++[m
+ src/app/api/admin/invoices/catalogue/route.ts      |  26 [32m++[m
+ src/app/api/admin/invoices/route.ts                |  34 [32m+++[m
+ src/components/admin/AdminShell.tsx                |   3 [32m+[m[31m-[m
+ src/components/admin/ManualInvoiceGenerator.tsx    | 328 [32m+++++++++++++++++++++[m
+ src/components/founder/Founder.tsx                 |  53 [32m++[m[31m--[m
+ src/lib/commerce/gst.ts                            |  33 [32m++[m[31m-[m
+ src/lib/commerce/invoiceFilename.ts                |   4 [32m+[m
+ src/lib/commerce/manualInvoice.ts                  | 135 [32m+++++++++[m
+ src/lib/commerce/taxClassification.ts              |  50 [32m++++[m
+ src/lib/commerce/validateOrder.ts                  |  12 [32m+[m[31m-[m
+ src/lib/repositories/orders.ts                     |   6 [32m+[m[31m-[m
+ src/lib/services/customerInvoiceEmail.ts           |  61 [32m+++[m[31m-[m
+ src/lib/services/invoiceNumber.ts                  |  39 [32m++[m[31m-[m
+ src/lib/services/invoicePdf.ts                     | 236 [32m++++++++++++[m[31m---[m
+ src/lib/services/manualInvoices.ts                 | 305 [32m+++++++++++++++++++[m
+ src/lib/services/orderNotifications.ts             |  35 [32m++[m[31m-[m
+ src/lib/services/twilioWhatsApp.ts                 | 169 [32m+++++++++++[m
+ src/types/product.ts                               |   2 [32m+[m
+ 28 files changed, 1737 insertions(+), 134 deletions(-)

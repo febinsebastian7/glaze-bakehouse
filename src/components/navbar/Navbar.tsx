@@ -25,7 +25,7 @@ const navigation = [
 export default function Navbar() {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
-  const { cartCount, setCartOpen } = useStore();
+  const { cartCount, setCartOpen, storeOpen, storeAvailabilityLoading } = useStore();
 
   return (
     <>
@@ -122,6 +122,7 @@ export default function Navbar() {
           </nav>
         </div>
       </header>
+      {!storeAvailabilityLoading && !storeOpen && <div role="status" className="border-b border-[#e7c7ba] bg-[#fff1ec] px-4 py-2 text-center text-[9px] font-semibold uppercase tracking-[.14em] text-[#8b4935]">Currently Not Accepting Orders</div>}
 
       {/* Mobile menu */}
       <div

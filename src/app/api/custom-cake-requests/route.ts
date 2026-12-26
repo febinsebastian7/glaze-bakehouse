@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { databaseConfigured, isDatabaseConnectionError } from "@/lib/db/prisma";
 import { createCustomCakeRequest } from "@/lib/repositories/customCakeRequests";
 import { findUserByFirebaseUid } from "@/lib/repositories/users";
+import { StoreClosedError, requireStoreOpen } from "@/lib/repositories/storeSettings";
 import { notifyBakeryOfCustomCakeRequest, orderNotificationConfiguration } from "@/lib/services/orderNotifications";
 
 function optionalText(value: unknown, maximum = 1_000) {
@@ -14,11 +15,12 @@ function optionalText(value: unknown, maximum = 1_000) {
 
 export async function POST(request: Request) {
   if (!databaseConfigured) return NextResponse.json({ message: "Custom cake requests are temporarily unavailable. Please try again later." }, { status: 503 });
-  if (!orderNotificationConfiguration().configured) {
-    return NextResponse.json({ message: "Custom cake requests are temporarily unavailable while the bakery contact service is being configured." }, { status: 503 });
-  }
 
   try {
+    await requireStoreOpen();
+    if (!orderNotificationConfiguration().configured) {
+      return NextResponse.json({ message: "Custom cake requests are temporarily unavailable while the bakery contact service is being configured." }, { status: 503 });
+    }
     const body = await request.json() as Record<string, unknown>;
     const name = optionalText(body.name, 120);
     const phone = optionalText(body.phone, 30);
@@ -58,6 +60,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ id: customCakeRequest.id, message: "Your custom cake request has been received." }, { status: 201 });
   } catch (error) {
+    if (error instanceof StoreClosedError) return NextResponse.json({ message: error.message }, { status: 409 });
     if (isDatabaseConnectionError(error)) return NextResponse.json({ message: "Custom cake requests are temporarily unavailable. Please try again in a moment." }, { status: 503 });
     return NextResponse.json({ message: error instanceof Error ? error.message : "Custom cake request could not be saved." }, { status: 400 });
   }

@@ -5,6 +5,7 @@ import { ArrowRight, CakeSlice, CheckCircle2, ClipboardList, Clock3, PackageChec
 import { useEffect, useState } from "react";
 
 import AdminShell from "@/components/admin/AdminShell";
+import StoreAvailabilityControl from "@/components/admin/StoreAvailabilityControl";
 import { useStore } from "@/components/store/StoreProvider";
 import type { OrderStatus } from "@/types/product";
 
@@ -40,6 +41,8 @@ export default function AdminPage() {
     <section className="overflow-hidden rounded-[1.8rem] bg-[var(--cocoa)] px-5 py-6 text-[var(--cream-light)] shadow-[0_16px_42px_rgba(74,46,28,.13)] sm:px-7 sm:py-8"><p suppressHydrationWarning className="glaze-eyebrow text-[var(--honey)]">{greeting}, Glaze team</p><div className="mt-2 flex flex-wrap items-end justify-between gap-3"><div><h1 className="font-display text-[2.55rem] leading-[.9] sm:text-5xl">Today at Glaze.</h1><p className="mt-3 max-w-md text-sm leading-6 text-white/62">Your live bakery snapshot, organised around what needs attention now.</p></div><Link href="/admin/orders" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/20 px-4 text-[9px] font-semibold uppercase tracking-[.13em] text-white">Open orders <ArrowRight size={14} /></Link></div><div className="mt-6 grid grid-cols-3 divide-x divide-white/12 rounded-2xl bg-white/7"><div className="p-3 sm:p-4"><p className="text-[7px] font-semibold uppercase tracking-[.13em] text-white/55">Revenue</p><p className="mt-2 font-display text-2xl sm:text-3xl">{formatMoney(revenue)}</p></div><div className="p-3 sm:p-4"><p className="text-[7px] font-semibold uppercase tracking-[.13em] text-white/55">Orders</p><p className="mt-2 font-display text-2xl sm:text-3xl">{todaysOrders.length}</p></div><div className="p-3 sm:p-4"><p className="text-[7px] font-semibold uppercase tracking-[.13em] text-white/55">To action</p><p className="mt-2 font-display text-2xl sm:text-3xl">{needsAttention.length}</p></div></div></section>
 
     {loadError && <p role="status" className="rounded-2xl bg-red-50 px-4 py-3 text-sm leading-6 text-red-800">{loadError}</p>}
+
+    <StoreAvailabilityControl />
 
     <section className="rounded-[1.55rem] bg-[var(--cream-white)] p-4 sm:p-5"><div className="flex items-center justify-between gap-3"><div><p className="glaze-eyebrow text-[var(--caramel)]">Order status</p><h2 className="mt-1 font-display text-3xl">What&apos;s moving</h2></div><Link href="/admin/orders" className="text-[8px] font-semibold uppercase tracking-[.13em] text-[var(--caramel)]">All orders</Link></div><div className="mt-4 grid grid-cols-5 gap-2">{statuses.map(({ label, status, icon: Icon }) => <Link key={status} href="/admin/orders" className="rounded-2xl bg-[#f4ebdf] p-2.5 text-center transition hover:bg-[#ebdfd0]"><Icon size={15} className="mx-auto text-[var(--caramel)]" /><p className="mt-2 font-display text-xl leading-none">{orders.filter((order) => order.status === status).length}</p><p className="mt-1 text-[7px] font-semibold uppercase tracking-[.08em] text-[var(--cocoa)]/55">{label}</p></Link>)}</div></section>
 

@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { validateOrderItems } from "@/lib/commerce/validateOrder";
 import { databaseConfigured } from "@/lib/db/prisma";
 import { createPendingOrder, markPaymentFailed, setProviderOrder } from "@/lib/repositories/orders";
+import { StoreClosedError, requireStoreOpen } from "@/lib/repositories/storeSettings";
 import { findUserByFirebaseUid } from "@/lib/repositories/users";
 import { createRazorpayOrder, paymentConfiguration, razorpayErrorStatus } from "@/lib/services/payment";
 import { orderNotificationConfiguration } from "@/lib/services/orderNotifications";
@@ -14,6 +15,7 @@ export async function POST(request: Request) {
   }
 
   try {
+    await requireStoreOpen();
     if (!paymentConfiguration().configured) {
       return NextResponse.json({ message: "Online payment is not enabled yet. No payment or order has been created." }, { status: 503 });
     }
@@ -72,6 +74,7 @@ if (!customerEmail || !emailPattern.test(customerEmail)) {
       throw error;
     }
   } catch (error) {
+    if (error instanceof StoreClosedError) return NextResponse.json({ message: error.message }, { status: 409 });
     console.error("Could not prepare Razorpay checkout.", error);
     const status = razorpayErrorStatus(error);
     if (status === 401) return NextResponse.json({ message: "Razorpay authentication failed. Please check the server credentials." }, { status: 401 });

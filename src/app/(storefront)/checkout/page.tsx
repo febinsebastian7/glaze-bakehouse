@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Check, ChevronLeft, LocateFixed, LockKeyhole, MapPin, ShoppingBag } from "lucide-react";
+import { Check, ChevronLeft, LoaderCircle, LocateFixed, LockKeyhole, MapPin, ShoppingBag } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 
@@ -12,6 +12,18 @@ import { useStore } from "@/components/store/StoreProvider";
 
 const money = (amount: number) => `₹${amount.toLocaleString("en-IN")}`;
 type Step = "details" | "choice" | "review";
+type AccountState = "loading" | "guest" | "authenticated";
+
+type SavedAddress = {
+  fullName: string;
+  whatsapp: string;
+  address: string;
+  area: string;
+  pincode: string;
+  deliveryInstructions?: string;
+  latitude?: number;
+  longitude?: number;
+};
 
 interface RazorpayPaymentResponse {
   razorpay_payment_id: string;
@@ -116,23 +128,113 @@ function OrderSummary() {
   );
 }
 
+function hasDeliveryAddress(value: { fullName: string; whatsapp: string; address: string; area: string; pincode: string }) {
+  return Boolean(value.fullName.trim() && value.whatsapp.trim() && value.address.trim() && value.area.trim() && value.pincode.trim());
+}
+
 function CheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedStep = searchParams.get("step");
   const [step, setStep] = useState<Step>(
-    requestedStep === "choice" || requestedStep === "review" ? requestedStep : "details"
+    requestedStep === "choice" ? "choice" : "details"
   );
   const [locationMessage, setLocationMessage] = useState("");
   const [paymentMessage, setPaymentMessage] = useState("");
+  const [accountState, setAccountState] = useState<AccountState>("loading");
+  const [addressMessage, setAddressMessage] = useState("");
+  const [savingAddress, setSavingAddress] = useState(false);
   const [isPaymentProcessing, setIsPaymentProcessing] = useState(false);
   const paymentInFlight = useRef(false);
-  const { cartItems, checkout, updateCheckout, checkoutNotes, setCheckoutNotes, clearCart, resetCheckout } = useStore();
+  const loginAddressHandled = useRef(false);
+  const addressLoaded = useRef(false);
+  const { cartItems, checkout, checkoutRestored, updateCheckout, checkoutNotes, setCheckoutNotes, clearCart, resetCheckout, storeOpen } = useStore();
   const isDelivery = checkout.fulfilment === "DELIVERY";
 
   useEffect(() => {
     void loadRazorpayCheckout().catch(() => undefined);
   }, []);
+
+  const saveAddress = async () => {
+    if (accountState !== "authenticated" || !isDelivery) return true;
+    if (!hasDeliveryAddress(checkout)) {
+      setAddressMessage("Please complete your delivery address before saving it.");
+      return false;
+    }
+
+    setSavingAddress(true);
+    setAddressMessage("");
+    try {
+      const response = await fetch("/api/account/address", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(checkout),
+      });
+      const result = await response.json().catch(() => ({})) as { address?: SavedAddress; message?: string };
+      if (!response.ok || !result.address) throw new Error(result.message ?? "Your address could not be saved. Please try again.");
+      updateCheckout(result.address);
+      setAddressMessage("Address saved to your account.");
+      return true;
+    } catch (error) {
+      setAddressMessage(error instanceof Error ? error.message : "Your address could not be saved. Please try again.");
+      return false;
+    } finally {
+      setSavingAddress(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!checkoutRestored) return;
+    let active = true;
+
+    void (async () => {
+      try {
+        const sessionResponse = await fetch("/api/auth/session", { cache: "no-store" });
+        const session = await sessionResponse.json().catch(() => ({})) as { user?: unknown };
+        if (!active) return;
+        if (!sessionResponse.ok || !session.user) {
+          setAccountState("guest");
+          return;
+        }
+
+        setAccountState("authenticated");
+        const addressResponse = await fetch("/api/account/address", { cache: "no-store" });
+        if (!active) return;
+        if (addressResponse.status === 401) {
+          setAccountState("guest");
+          return;
+        }
+        const result = await addressResponse.json().catch(() => ({})) as { address?: SavedAddress | null; message?: string };
+        if (!addressResponse.ok) {
+          setAddressMessage(result.message ?? "Saved addresses could not be loaded. You can enter the address below and try again.");
+        } else if (result.address) {
+          updateCheckout(result.address);
+          setAddressMessage("Your saved address is ready to review or update.");
+        }
+        addressLoaded.current = true;
+        if (requestedStep === "choice") setStep("details");
+      } catch {
+        if (active) setAccountState("guest");
+      }
+    })();
+
+    return () => { active = false; };
+  }, [checkoutRestored, requestedStep, updateCheckout]);
+
+  useEffect(() => {
+    if (!checkoutRestored || accountState !== "authenticated" || !addressLoaded.current || requestedStep !== "choice" || loginAddressHandled.current) return;
+    loginAddressHandled.current = true;
+    if (!isDelivery) {
+      setStep("review");
+      return;
+    }
+    if (!hasDeliveryAddress(checkout)) {
+      setAddressMessage("Please complete your delivery address so it can be saved to your account.");
+      setStep("details");
+      return;
+    }
+    void saveAddress().then((saved) => setStep(saved ? "review" : "details"));
+  }, [accountState, checkout, checkoutRestored, isDelivery, requestedStep]);
 
   const markPaymentFailed = async (trackingToken?: string) => {
     if (!trackingToken) return;
@@ -147,13 +249,17 @@ function CheckoutContent() {
     }
   };
 
-  const saveDetails = (event: FormEvent<HTMLFormElement>) => {
+  const saveDetails = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isDelivery && (!checkout.address.trim() || !checkout.area.trim() || !checkout.pincode.trim())) {
       setLocationMessage("Please complete your delivery address, area and pincode.");
       return;
     }
     setLocationMessage("");
+    if (accountState === "authenticated") {
+      if (await saveAddress()) setStep("review");
+      return;
+    }
     setStep("choice");
   };
 
@@ -175,6 +281,10 @@ function CheckoutContent() {
 
   const requestPayment = async () => {
     if (paymentInFlight.current) return;
+    if (!storeOpen) {
+      setPaymentMessage("Currently Not Accepting Orders");
+      return;
+    }
 
     paymentInFlight.current = true;
     setIsPaymentProcessing(true);
@@ -295,7 +405,7 @@ function CheckoutContent() {
   return (
     <>
       <Navbar />
-      <main className="container-glaze py-10 md:py-16">
+      <main className="container-glaze py-6 sm:py-10 md:py-16">
         <div className="mx-auto max-w-6xl">
           <div className="mb-8 flex items-center gap-2 text-[8px] font-semibold uppercase tracking-[.15em] text-[var(--cocoa)]/50">
             <span className={step === "details" ? "text-[var(--caramel)]" : ""}>1 Details</span>
@@ -305,14 +415,16 @@ function CheckoutContent() {
             <span className={step === "review" ? "text-[var(--caramel)]" : ""}>3 Review</span>
           </div>
           {step === "details" && (
-            <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
+            <div className="grid gap-5 sm:gap-8 lg:grid-cols-[1fr_360px]">
               <form
                 onSubmit={saveDetails}
-                className="rounded-[2rem] border border-[var(--cocoa)]/10 bg-[var(--cream-light)] p-5 sm:p-8"
+                className="rounded-[2rem] border border-[var(--cocoa)]/10 bg-[var(--cream-light)] p-4 sm:p-8"
               >
                 <p className="glaze-eyebrow text-[var(--caramel)]">Checkout</p>
                 <h1 className="mt-3 font-display text-4xl md:text-5xl">Where should we send the sweetness?</h1>
-                <section className="mt-8">
+                {accountState === "authenticated" && addressMessage && <p role="status" className="mt-4 rounded-xl bg-white/65 px-3 py-2 text-sm leading-5 text-[var(--cocoa)]/70">{addressMessage}</p>}
+                {!storeOpen && <p role="status" className="mt-4 rounded-xl bg-[#fff1ec] px-3 py-2 text-sm leading-5 text-[#8b4935]">Currently Not Accepting Orders. Your bag is safe, but checkout is paused.</p>}
+                <section className="mt-5 sm:mt-8">
                   <h2 className="font-display text-2xl">Your details</h2>
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     <label>
@@ -351,7 +463,7 @@ function CheckoutContent() {
                     </label>
                   </div>
                 </section>
-                <section className="mt-8 border-t border-[var(--cocoa)]/10 pt-7">
+                <section className="mt-6 border-t border-[var(--cocoa)]/10 pt-5 sm:mt-8 sm:pt-7">
                   <div className="flex items-center justify-between">
                     <h2 className="font-display text-2xl">Delivery or pickup</h2>
                     <div className="flex rounded-full border border-[var(--cocoa)]/15 p-1 text-[8px] font-semibold uppercase tracking-[.12em]">
@@ -460,14 +572,14 @@ function CheckoutContent() {
                     </label>
                   </div>
                 </section>
-                <button className="glaze-primary-button mt-8 flex h-12 w-full items-center justify-center gap-2 rounded-full text-[9px] font-semibold uppercase tracking-[.16em]">
-                  Done <Check size={14} />
+                <button disabled={savingAddress || accountState === "loading"} className="glaze-primary-button mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-full text-[9px] font-semibold uppercase tracking-[.16em] disabled:opacity-60 sm:mt-8">
+                  {accountState === "loading" ? <><LoaderCircle size={14} className="animate-spin" /> Checking account</> : savingAddress ? <><LoaderCircle size={14} className="animate-spin" /> Saving address</> : <>{accountState === "authenticated" ? "Save and continue" : "Done"} <Check size={14} /></>}
                 </button>
               </form>
               <OrderSummary />
             </div>
           )}
-          {step === "choice" && (
+          {step === "choice" && accountState !== "authenticated" && (
             <section className="mx-auto max-w-2xl text-center">
               <p className="glaze-eyebrow text-[var(--caramel)]">One last choice</p>
               <h1 className="mt-3 font-display text-5xl leading-[.9] tracking-[-.04em] md:text-6xl">
@@ -514,12 +626,13 @@ function CheckoutContent() {
               </button>
             </section>
           )}
+          {step === "choice" && accountState === "authenticated" && <section className="mx-auto max-w-md rounded-[2rem] bg-[var(--cream-light)] p-6 text-center"><LoaderCircle size={22} className="mx-auto animate-spin text-[var(--caramel)]" /><h1 className="mt-4 font-display text-3xl">Saving your address</h1><p className="mt-2 text-sm leading-6 text-[var(--cocoa)]/60">Please wait while your checkout details are linked to your account.</p></section>}
           {step === "review" && (
-            <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
+            <div className="grid gap-5 sm:gap-8 lg:grid-cols-[1fr_360px]">
               <section className="rounded-[2rem] border border-[var(--cocoa)]/10 bg-[var(--cream-light)] p-5 sm:p-8">
                 <button
                   type="button"
-                  onClick={() => setStep("choice")}
+                  onClick={() => setStep(accountState === "authenticated" ? "details" : "choice")}
                   className="mb-6 flex items-center gap-1 text-[8px] font-semibold uppercase tracking-[.14em] text-[var(--cocoa)]/60"
                 >
                   <ChevronLeft size={13} /> Back
@@ -554,11 +667,11 @@ function CheckoutContent() {
                 <button
                   type="button"
                   onClick={requestPayment}
-                  disabled={isPaymentProcessing}
+                  disabled={isPaymentProcessing || !storeOpen}
                   aria-busy={isPaymentProcessing}
                   className="glaze-primary-button mt-5 flex h-12 w-full items-center justify-center rounded-full text-[9px] font-semibold uppercase tracking-[.16em] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {isPaymentProcessing ? "Processing payment…" : "Proceed to pay"}
+                  {isPaymentProcessing ? "Processing payment…" : !storeOpen ? "Orders currently closed" : "Proceed to pay"}
                 </button>
                 {paymentMessage && (
                   <p role="status" className="mt-3 text-center text-sm leading-6 text-[var(--cocoa)]/65">

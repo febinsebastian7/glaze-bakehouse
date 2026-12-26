@@ -2,6 +2,19 @@ export type ProductCategory = "cake" | "dessert";
 
 export type Availability = "AVAILABLE" | "SOLD_OUT" | "HIDDEN";
 
+export type ProductBadgeShape = "ribbon" | "rounded" | "pill" | "circle";
+export type ProductBadgePosition = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+export interface ProductBadge {
+  text: string;
+  backgroundColor: string;
+  textColor: string;
+  shape: ProductBadgeShape;
+  position: ProductBadgePosition;
+  /** Present only for a configured discount badge; pricing remains unchanged. */
+  discountPercentage?: number;
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -11,6 +24,8 @@ export interface Product {
   /** Optional until the bakery uploads the real product photograph. */
   image?: string;
   imagePublicId?: string;
+  seasonalPromotion?: ProductBadge;
+  discountBadge?: ProductBadge;
   category: ProductCategory;
   flavour?: string;
   size?: string;

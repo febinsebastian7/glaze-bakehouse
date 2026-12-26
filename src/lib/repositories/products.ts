@@ -1,8 +1,9 @@
 import "server-only";
 
-import { ProductAvailability, ProductCategory, type Product as DatabaseProduct, type Flavour } from "@prisma/client";
+import { Prisma, ProductAvailability, ProductCategory, type Product as DatabaseProduct, type Flavour } from "@prisma/client";
 
 import { prisma } from "@/lib/db/prisma";
+import { storedProductBadge } from "@/lib/commerce/productBadges";
 import { cloudinaryConfiguration, deleteCloudinaryImage } from "@/lib/services/cloudinary";
 import type { Availability, Product, ProductCategory as StorefrontCategory } from "@/types/product";
 
@@ -19,6 +20,8 @@ export type ProductWriteInput = {
   preparationTime?: string;
   image?: string;
   imagePublicId?: string;
+  seasonalPromotion?: Product["seasonalPromotion"];
+  discountBadge?: Product["discountBadge"];
   availability: Availability;
   featured: boolean;
   freshToday: boolean;
@@ -34,6 +37,8 @@ function mapProduct(product: ProductWithFlavour): Product {
     price: product.price,
     image: product.primaryImageUrl ?? undefined,
     imagePublicId: product.primaryImagePublicId ?? undefined,
+    seasonalPromotion: storedProductBadge(product.seasonalPromotion),
+    discountBadge: storedProductBadge(product.discountBadge),
     category: product.category === ProductCategory.CAKE ? "cake" : "dessert",
     flavour: product.flavour?.name,
     size: product.baseSize ?? undefined,
@@ -54,6 +59,10 @@ async function flavourId(name: string | undefined) {
   return flavour.id;
 }
 
+function badgeValue(badge: Product["seasonalPromotion"]): Prisma.InputJsonValue | typeof Prisma.JsonNull {
+  return badge ? { ...badge } as Prisma.InputJsonObject : Prisma.JsonNull;
+}
+
 function dataFor(input: ProductWriteInput, flavourIdValue: string | null) {
   return {
     slug: input.slug,
@@ -64,6 +73,8 @@ function dataFor(input: ProductWriteInput, flavourIdValue: string | null) {
     flavourId: flavourIdValue,
     primaryImageUrl: input.image?.trim() || null,
     primaryImagePublicId: input.imagePublicId?.trim() || null,
+    seasonalPromotion: badgeValue(input.seasonalPromotion),
+    discountBadge: badgeValue(input.discountBadge),
     availability: input.availability as ProductAvailability,
     featured: input.featured,
     freshToday: input.freshToday,

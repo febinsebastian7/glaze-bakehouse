@@ -5,7 +5,7 @@ import { Edit3, ImagePlus, Plus, Star, Trash2, X } from "lucide-react";
 
 import ProductImage from "@/components/products/ProductImage";
 import { useStore } from "@/components/store/StoreProvider";
-import type { Availability, Product, ProductCategory } from "@/types/product";
+import type { Availability, Product, ProductBadge, ProductCategory } from "@/types/product";
 
 const makeProduct = (category: ProductCategory, order: number): Product => ({
   id: `local-${Date.now()}`,
@@ -19,6 +19,8 @@ const makeProduct = (category: ProductCategory, order: number): Product => ({
   preparationTime: "",
   image: "",
   imagePublicId: "",
+  seasonalPromotion: undefined,
+  discountBadge: undefined,
   availability: "AVAILABLE",
   featured: false,
   freshToday: category === "dessert",
@@ -32,6 +34,24 @@ const slugify = (value: string) => value.toLowerCase().trim().replace(/[^a-z0-9]
 function uploadCollection(category: ProductCategory, freshTodayOnly: boolean) {
   if (freshTodayOnly) return "fresh-today";
   return category === "cake" ? "cakes" : "desserts";
+}
+
+function newBadge(text: string, discount = false): ProductBadge {
+  return { text, backgroundColor: "#B9794F", textColor: "#FFFFFF", shape: "pill", position: "top-right", ...(discount ? { discountPercentage: 10 } : {}) };
+}
+
+function BadgeSettings({ label, badge, defaultText, discount = false, onChange }: { label: string; badge?: ProductBadge; defaultText: string; discount?: boolean; onChange: (badge?: ProductBadge) => void }) {
+  const enabled = Boolean(badge);
+  return <div className="rounded-2xl border border-[var(--cocoa)]/10 bg-[#fffaf4] p-3 sm:p-4">
+    <label className="glaze-check flex min-h-10 cursor-pointer items-center"><input type="checkbox" checked={enabled} onChange={(event) => onChange(event.target.checked ? (badge ?? newBadge(defaultText, discount)) : undefined)} />{label}</label>
+    {badge && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <label><span className="glaze-label">Badge text</span><input required value={badge.text} onChange={(event) => onChange({ ...badge, text: event.target.value })} className="glaze-field" maxLength={48} /></label>
+      {discount && <label><span className="glaze-label">Discount percentage</span><input required type="number" min="1" max="100" inputMode="numeric" value={badge.discountPercentage ?? ""} onChange={(event) => onChange({ ...badge, discountPercentage: event.target.value === "" ? undefined : Number(event.target.value) })} className="glaze-field" /></label>}
+      <label><span className="glaze-label">Position</span><select value={badge.position} onChange={(event) => onChange({ ...badge, position: event.target.value as ProductBadge["position"] })} className="glaze-field"><option value="top-left">Top left</option><option value="top-right">Top right</option><option value="bottom-left">Bottom left</option><option value="bottom-right">Bottom right</option></select></label>
+      <label><span className="glaze-label">Shape</span><select value={badge.shape} onChange={(event) => onChange({ ...badge, shape: event.target.value as ProductBadge["shape"] })} className="glaze-field"><option value="ribbon">Ribbon</option><option value="rounded">Rounded rectangle</option><option value="pill">Pill</option><option value="circle">Circle</option></select></label>
+      <div className="grid grid-cols-2 gap-3"><label><span className="glaze-label">Background</span><input aria-label={`${label} background colour`} type="color" value={badge.backgroundColor} onChange={(event) => onChange({ ...badge, backgroundColor: event.target.value })} className="mt-1 h-11 w-full rounded-xl border border-[var(--cocoa)]/15 bg-white p-1" /></label><label><span className="glaze-label">Text colour</span><input aria-label={`${label} text colour`} type="color" value={badge.textColor} onChange={(event) => onChange({ ...badge, textColor: event.target.value })} className="mt-1 h-11 w-full rounded-xl border border-[var(--cocoa)]/15 bg-white p-1" /></label></div>
+    </div>}
+  </div>;
 }
 
 export default function AdminProductManager({ category, freshTodayOnly = false }: { category: ProductCategory; freshTodayOnly?: boolean }) {
@@ -154,6 +174,7 @@ export default function AdminProductManager({ category, freshTodayOnly = false }
         <div className="sm:col-span-2"><span className="glaze-label">Photo</span><div className="mt-1 flex flex-wrap items-center gap-3"><label className="glaze-outline-button flex h-11 cursor-pointer items-center gap-2 rounded-full px-4 text-[9px] font-semibold uppercase tracking-[.13em]"><ImagePlus size={15} />{uploading ? "Uploading…" : "Upload to Cloudinary"}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={uploadImage} disabled={uploading} className="sr-only" /></label><span className="text-xs text-[var(--cocoa)]/50">JPG, PNG, WebP or AVIF · 8 MB max</span></div><input value={editing.image ?? ""} onChange={(event) => setEditing({ ...editing, image: event.target.value, imagePublicId: undefined })} className="glaze-field mt-3" placeholder="Cloudinary URL or existing public image path" />{editing.image && <div className="relative mt-3 h-32 w-32 overflow-hidden rounded-xl bg-[#e6d6c2]"><ProductImage product={editing} /></div>}{uploadMessage && <p role="status" className="mt-2 text-xs leading-5 text-[var(--cocoa)]/65">{uploadMessage}</p>}</div>
         <label><span className="glaze-label">Availability</span><select value={editing.availability} onChange={(event) => setEditing({ ...editing, availability: event.target.value as Availability })} className="glaze-field"><option value="AVAILABLE">Available</option><option value="SOLD_OUT">Sold out</option><option value="HIDDEN">Hidden</option></select></label>
         <label><span className="glaze-label">Slug</span><input value={editing.slug} onChange={(event) => setEditing({ ...editing, slug: slugify(event.target.value) })} className="glaze-field" /></label>
+        <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2"><BadgeSettings label="Seasonal promotion" badge={editing.seasonalPromotion} defaultText="Seasonal special" onChange={(seasonalPromotion) => setEditing({ ...editing, seasonalPromotion })} /><BadgeSettings label="Discount badge" badge={editing.discountBadge} defaultText="10% off" discount onChange={(discountBadge) => setEditing({ ...editing, discountBadge })} /></div>
       </div>
       <div className="mt-5 grid gap-3 sm:grid-cols-3"><label className="glaze-check"><input type="checkbox" checked={editing.featured} onChange={(event) => setEditing({ ...editing, featured: event.target.checked })} /><Star size={14} /> Featured</label><label className="glaze-check"><input type="checkbox" checked={editing.freshToday} disabled={freshTodayOnly} onChange={(event) => setEditing({ ...editing, freshToday: event.target.checked })} /><Star size={14} /> Fresh Today</label><label className="glaze-check"><input type="checkbox" checked={editing.category === "dessert"} disabled /> Dessert type</label></div>
       <button disabled={saving || uploading} className="glaze-primary-button mt-7 flex h-12 w-full items-center justify-center rounded-full text-[9px] font-semibold uppercase tracking-[.15em] disabled:cursor-wait disabled:opacity-60">{saving ? "Saving…" : `Save ${label}`}</button>

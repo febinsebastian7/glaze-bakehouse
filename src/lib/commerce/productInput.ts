@@ -1,4 +1,5 @@
 import type { ProductWriteInput } from "@/lib/repositories/products";
+import { productBadge } from "@/lib/commerce/productBadges";
 import { isManagedCloudinaryPublicId } from "@/lib/services/cloudinary";
 import type { Availability, ProductCategory } from "@/types/product";
 
@@ -60,6 +61,8 @@ export function validateProductInput(value: unknown): ProductWriteInput {
     preparationTime: optionalString(input.preparationTime),
     image,
     imagePublicId,
+    seasonalPromotion: productBadge(input.seasonalPromotion, "Seasonal promotion"),
+    discountBadge: productBadge(input.discountBadge, "Discount badge"),
     availability: productAvailability as Availability,
     featured: input.featured === true,
     freshToday: input.freshToday === true,

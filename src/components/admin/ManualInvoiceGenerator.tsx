@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileText, LoaderCircle, MessageCircle, Plus, Printer, Share2, Trash2 } from "lucide-react";
+import { Download, FileText, LoaderCircle, Plus, Share2, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import AdminShell from "@/components/admin/AdminShell";
@@ -70,15 +70,6 @@ function toWholeRupees(value: string) {
   return Number.isInteger(number) && number >= 0 ? number : 0;
 }
 
-function whatsappUrl(phone: string, invoiceNumber: string) {
-  const message = `Hello, your Glaze Bakehouse tax invoice ${invoiceNumber} is ready.`;
-  const text = encodeURIComponent(message);
-  const trimmed = phone.trim();
-  const digits = trimmed.replace(/\D/g, "");
-
-  // wa.me only supports a targeted recipient when the number includes its country code.
-  return trimmed.startsWith("+") && digits ? `https://wa.me/${digits}?text=${text}` : `https://wa.me/?text=${text}`;
-}
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";
@@ -101,6 +92,7 @@ export default function ManualInvoiceGenerator() {
   const [formError, setFormError] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [generated, setGenerated] = useState<GeneratedInvoice | null>(null);
+  const [pendingPdf, setPendingPdf] = useState<Pick<GeneratedInvoice, "id" | "invoiceNumber" | "customerPhone"> | null>(null);
   const [shareMessage, setShareMessage] = useState("");
 
   useEffect(() => {
@@ -189,7 +181,7 @@ export default function ManualInvoiceGenerator() {
       throw new Error("The saved invoice is not a PDF.");
     }
 
-    setGenerated({ ...invoice, pdfBlob, pdfUrl: URL.createObjectURL(pdfBlob) });
+    return { ...invoice, pdfBlob, pdfUrl: URL.createObjectURL(pdfBlob) } satisfies GeneratedInvoice;
   }
 
   async function generateInvoice(event: React.FormEvent<HTMLFormElement>) {
@@ -231,11 +223,11 @@ export default function ManualInvoiceGenerator() {
         invoiceNumber: invoice.invoiceNumber,
         customerPhone: invoice.customerPhone,
       };
-      setGenerated(persistedInvoice);
-
       try {
-        await loadPdf(persistedInvoice);
+        setGenerated(await loadPdf(persistedInvoice));
+        setPendingPdf(null);
       } catch (error) {
+        setPendingPdf(persistedInvoice);
         setFormError(`Invoice ${invoice.invoiceNumber} was saved, but its PDF preview could not be loaded: ${errorMessage(error)}`);
       }
     } catch (error) {
@@ -266,7 +258,7 @@ export default function ManualInvoiceGenerator() {
     };
 
     if (!navigator.share || (navigator.canShare && !navigator.canShare(shareData))) {
-      setShareMessage("Your browser cannot attach this PDF to a share. Download it, then use the WhatsApp link below.");
+      setShareMessage("Your browser cannot attach this PDF to a share. Download the saved PDF, then attach it in WhatsApp manually.");
       return;
     }
 
@@ -282,8 +274,15 @@ export default function ManualInvoiceGenerator() {
     }
   }
 
-  return <AdminShell><div className="mx-auto max-w-6xl space-y-5">
-    <section className="rounded-[1.8rem] bg-[var(--cocoa)] px-5 py-6 text-[var(--cream-light)] shadow-[0_16px_42px_rgba(74,46,28,.13)] sm:px-7 sm:py-8">
+  if (generated?.pdfUrl) return <AdminShell><div className="mx-auto max-w-4xl space-y-4">
+    <section className="rounded-[1.8rem] bg-[var(--cocoa)] px-5 py-6 text-center text-[var(--cream-light)] sm:px-7 sm:py-8"><p className="glaze-eyebrow text-[var(--honey)]">Tax invoice {generated.invoiceNumber}</p><h1 className="mt-2 font-display text-4xl leading-none sm:text-5xl">PDF Generated Successfully!</h1><p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-white/65">The exact saved invoice is ready to share or download. No new invoice number will be created.</p></section>
+    <section className="rounded-[1.6rem] bg-[var(--cream-white)] p-3 sm:p-5"><iframe title={`Preview of ${generated.invoiceNumber}`} src={generated.pdfUrl} className="h-[60svh] min-h-[26rem] w-full rounded-xl border border-[var(--cocoa)]/10" /><div className="mt-4 grid gap-3 sm:grid-cols-2"><button type="button" onClick={() => void sharePdf()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 text-[10px] font-semibold uppercase tracking-[.12em] text-[#103d22]"><Share2 size={16} /> Share on WhatsApp</button><button type="button" onClick={downloadPdf} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[var(--cocoa)]/15 px-4 text-[10px] font-semibold uppercase tracking-[.12em]"><Download size={16} /> Download PDF</button></div><p className="mt-3 text-center text-xs leading-5 text-[var(--cocoa)]/60">On supported devices, sharing attaches this exact PDF to the system share sheet. Choose WhatsApp and confirm the recipient yourself.</p>{shareMessage && <p role="status" className="mt-3 rounded-xl bg-[#f4ebdf] p-3 text-sm leading-6 text-[var(--cocoa)]/70">{shareMessage}</p>}</section>
+  </div></AdminShell>;
+
+  if (pendingPdf) return <AdminShell><div className="mx-auto max-w-xl rounded-[1.8rem] bg-[var(--cream-white)] p-5 text-center sm:p-7"><FileText size={28} className="mx-auto text-[var(--caramel)]" /><p className="glaze-eyebrow mt-4 text-[var(--caramel)]">Invoice saved</p><h1 className="mt-2 font-display text-4xl">Preparing your PDF</h1><p className="mt-3 text-sm leading-6 text-[var(--cocoa)]/65">{formError || "The saved PDF could not be loaded yet. Retry safely without creating another invoice."}</p><button type="button" onClick={() => { setFormError(""); void loadPdf(pendingPdf).then((invoice) => { setGenerated(invoice); setPendingPdf(null); }).catch((error) => setFormError(errorMessage(error))); }} className="glaze-primary-button mt-6 inline-flex min-h-12 items-center gap-2 rounded-full px-5 text-[10px] font-semibold uppercase tracking-[.12em]"><LoaderCircle size={16} /> Retry loading PDF</button></div></AdminShell>;
+
+  return <AdminShell><div className="mx-auto max-w-6xl space-y-4">
+    <section className="rounded-[1.8rem] bg-[var(--cocoa)] px-5 py-5 text-[var(--cream-light)] shadow-[0_16px_42px_rgba(74,46,28,.13)] sm:px-7 sm:py-8">
       <p className="glaze-eyebrow text-[var(--honey)]">Manual tax invoice</p>
       <h1 className="mt-2 font-display text-4xl leading-none sm:text-5xl">Create once. Share with confidence.</h1>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-white/65">For offline, WhatsApp, and phone orders. This creates an independent tax invoice - it never creates a Razorpay order or sends a customer notification.</p>
@@ -321,7 +320,6 @@ export default function ManualInvoiceGenerator() {
           {calculation.totals ? <div className="mt-5 space-y-2 border-t border-[var(--cocoa)]/10 pt-4 text-sm"><div className="flex justify-between"><span>Subtotal</span><span>{money(calculation.totals.subtotal)}</span></div><div className="flex justify-between"><span>Discount</span><span>- {money(calculation.totals.discount)}</span></div><div className="flex justify-between"><span>Taxable amount</span><span>{money(calculation.totals.taxableAmount)}</span></div><div className="flex justify-between"><span>Delivery</span><span>{money(calculation.totals.deliveryCharge)}</span></div>{calculation.totals.cgst > 0 && <div className="flex justify-between"><span>CGST</span><span>{money(calculation.totals.cgst)}</span></div>}{calculation.totals.sgst > 0 && <div className="flex justify-between"><span>SGST</span><span>{money(calculation.totals.sgst)}</span></div>}{calculation.totals.igst > 0 && <div className="flex justify-between"><span>IGST</span><span>{money(calculation.totals.igst)}</span></div>}<div className="flex justify-between"><span>Total GST</span><span>{money(calculation.totals.totalGst)}</span></div><div className="mt-3 flex justify-between rounded-2xl bg-[#f4ebdf] px-3 py-3 font-display text-2xl"><span>Total</span><span>{money(calculation.totals.grandTotal)}</span></div></div> : <p className="mt-5 rounded-2xl bg-[#fdf0eb] p-3 text-sm leading-6 text-[#9b4e35]">{calculation.error || "Complete every item to calculate tax."}</p>}
           <button disabled={isGenerating || !calculation.totals} className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--cocoa)] px-4 text-[10px] font-semibold uppercase tracking-[.13em] text-white disabled:cursor-not-allowed disabled:opacity-45">{isGenerating ? <><LoaderCircle size={16} className="animate-spin" /> Generating tax invoice</> : <><FileText size={16} /> Generate tax invoice</>}</button></section>
 
-        {generated && <section className="rounded-[1.6rem] border border-[var(--caramel)]/20 bg-[#fffaf4] p-5"><p className="glaze-eyebrow text-[var(--caramel)]">Saved invoice</p><h2 className="mt-1 font-display text-3xl break-all">{generated.invoiceNumber}</h2>{generated.pdfUrl ? <><div className="mt-4 overflow-hidden rounded-2xl border border-[var(--cocoa)]/10 bg-white"><iframe title={`Preview of ${generated.invoiceNumber}`} src={generated.pdfUrl} className="h-[32rem] w-full" /></div><div className="mt-4 grid gap-2"><button type="button" onClick={() => void sharePdf()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 text-[10px] font-semibold uppercase tracking-[.12em] text-[#103d22]"><Share2 size={16} /> Share PDF on WhatsApp</button><button type="button" onClick={downloadPdf} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[var(--cocoa)]/15 px-4 text-[10px] font-semibold uppercase tracking-[.12em]"><Download size={16} /> Download PDF</button><a href={whatsappUrl(generated.customerPhone, generated.invoiceNumber)} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 text-center text-[9px] font-semibold uppercase tracking-[.12em] text-[var(--caramel)]"><MessageCircle size={15} /> Open WhatsApp message</a></div><p className="mt-3 text-xs leading-5 text-[var(--cocoa)]/60">Sharing always opens your device&apos;s share flow. The customer receives nothing until you choose WhatsApp and confirm it.</p>{shareMessage && <p role="status" className="mt-3 rounded-xl bg-[#f4ebdf] p-3 text-sm leading-6 text-[var(--cocoa)]/70">{shareMessage}</p>}</> : <button type="button" onClick={() => { setFormError(""); void loadPdf(generated).catch((error) => setFormError(errorMessage(error))); }} className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-[var(--cocoa)]/15 px-4 text-[10px] font-semibold uppercase tracking-[.12em]"><Printer size={16} /> Load saved PDF</button>}</section>}
       </aside>
     </form>
   </div></AdminShell>;
