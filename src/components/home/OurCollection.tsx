@@ -2,9 +2,10 @@
 
 import ProductCarousel from "@/components/products/ProductCarousel";
 import { useStore } from "@/components/store/StoreProvider";
+import StoreClosedNotice from "@/components/storefront/StoreClosedNotice";
 
 export default function OurCollection() {
-  const { products, productsError, productsLoading, refreshProducts } = useStore();
+  const { products, productsError, productsLoading, refreshProducts, storeOpen } = useStore();
   // Every visible cake belongs in this collection. "Featured" remains useful
   // for future editorial placements, but must not hide new admin-added cakes.
   const cakes = products.filter((product) => product.category === "cake" && product.availability !== "HIDDEN").sort((a, b) => a.displayOrder - b.displayOrder);
@@ -24,6 +25,7 @@ export default function OurCollection() {
             </span>{" "}
             slice.
           </h2>
+          {!storeOpen && <StoreClosedNotice />}
         </div>
 
         <ProductCarousel

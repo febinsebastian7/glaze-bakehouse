@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import ProductCard from "@/components/products/ProductCard";
 import { useStore } from "@/components/store/StoreProvider";
+import StoreClosedNotice from "@/components/storefront/StoreClosedNotice";
 import type { ProductCategory } from "@/types/product";
 
 export default function CataloguePage({
@@ -12,7 +13,7 @@ export default function CataloguePage({
 }: {
   category: ProductCategory;
 }) {
-  const { products, productsError, productsLoading } = useStore();
+  const { products, productsError, productsLoading, storeOpen } = useStore();
 
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(() => {
@@ -114,6 +115,7 @@ export default function CataloguePage({
           Browse what Glaze is making now. Add cakes and desserts to the same
           bag, then choose delivery or pickup at checkout.
         </p>
+        {!storeOpen && <StoreClosedNotice />}
       </section>
 
       <section className="border-y border-[var(--cocoa)]/10 bg-[#f4ebdf]">

@@ -2,9 +2,10 @@
 
 import ProductCarousel from "@/components/products/ProductCarousel";
 import { useStore } from "@/components/store/StoreProvider";
+import StoreClosedNotice from "@/components/storefront/StoreClosedNotice";
 
 export default function FreshToday() {
-  const { products, productsError, productsLoading, refreshProducts } = useStore();
+  const { products, productsError, productsLoading, refreshProducts, storeOpen } = useStore();
   const desserts = products.filter((product) => product.freshToday && product.availability !== "HIDDEN").sort((a, b) => a.displayOrder - b.displayOrder);
   return (
     <section className="section-glaze pb-12 md:pb-16">
@@ -17,6 +18,7 @@ export default function FreshToday() {
           <h2 className="mt-2 font-display text-4xl text-[var(--cocoa)] md:text-5xl">
             Fresh Today
           </h2>
+          {!storeOpen && <StoreClosedNotice />}
         </div>
 
         <ProductCarousel

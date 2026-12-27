@@ -41,6 +41,11 @@ function money(value: number) {
   return `Rs. ${Number(value || 0).toFixed(2)}`;
 }
 
+function displayHsnCode(value?: string | null) {
+  if (!value) return "Unclassified";
+  return value.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1 $2 $3");
+}
+
 function line(
   doc: PDFKit.PDFDocument,
   x1: number,
@@ -472,7 +477,7 @@ async function renderInvoicePdf(invoice: InvoicePdfData): Promise<Buffer> {
       doc.font("Helvetica")
         .fontSize(8)
         .fillColor(C.dark)
-        .text(item.hsnCode ?? "Unclassified", 277, y + topPadding, {
+        .text(displayHsnCode(item.hsnCode), 277, y + topPadding, {
           width: 58,
           align: "center",
         })

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import AdminShell from "@/components/admin/AdminShell";
 import { invoicePdfFilename } from "@/lib/commerce/invoiceFilename";
 import { calculateManualInvoiceTotals, type ManualInvoiceTaxItem } from "@/lib/commerce/manualInvoice";
+import { knownTaxClassifications } from "@/lib/commerce/taxClassification";
 
 type CatalogueProduct = {
   id: string;
@@ -68,6 +69,10 @@ function money(amount: number) {
 function toWholeRupees(value: string) {
   const number = Number(value);
   return Number.isInteger(number) && number >= 0 ? number : 0;
+}
+
+function displayHsn(hsnCode: string) {
+  return hsnCode.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1 $2 $3");
 }
 
 
@@ -224,11 +229,13 @@ export default function ManualInvoiceGenerator() {
         customerPhone: invoice.customerPhone,
       };
       try {
-        setGenerated(await loadPdf(persistedInvoice));
+        const generatedInvoice = await loadPdf(persistedInvoice);
+        setGenerated(generatedInvoice);
+        downloadInvoicePdf(generatedInvoice);
         setPendingPdf(null);
       } catch (error) {
         setPendingPdf(persistedInvoice);
-        setFormError(`Invoice ${invoice.invoiceNumber} was saved, but its PDF preview could not be loaded: ${errorMessage(error)}`);
+        setFormError(`Invoice ${invoice.invoiceNumber} was saved, but its PDF could not be loaded for download: ${errorMessage(error)}`);
       }
     } catch (error) {
       setFormError(errorMessage(error));
@@ -237,14 +244,18 @@ export default function ManualInvoiceGenerator() {
     }
   }
 
-  function downloadPdf() {
-    if (!generated?.pdfUrl) return;
+  function downloadInvoicePdf(invoice: GeneratedInvoice) {
+    if (!invoice.pdfUrl) return;
     const link = document.createElement("a");
-    link.href = generated.pdfUrl;
-    link.download = invoicePdfFilename(generated.invoiceNumber);
+    link.href = invoice.pdfUrl;
+    link.download = invoicePdfFilename(invoice.invoiceNumber);
     document.body.appendChild(link);
     link.click();
     link.remove();
+  }
+
+  function downloadPdf() {
+    if (generated) downloadInvoicePdf(generated);
   }
 
   async function sharePdf() {
@@ -258,7 +269,10 @@ export default function ManualInvoiceGenerator() {
     };
 
     if (!navigator.share || (navigator.canShare && !navigator.canShare(shareData))) {
-      setShareMessage("Your browser cannot attach this PDF to a share. Download the saved PDF, then attach it in WhatsApp manually.");
+      const whatsappPhone = generated.customerPhone.replace(/\D/g, "");
+      const message = encodeURIComponent(`Glaze Bakehouse tax invoice ${generated.invoiceNumber} is ready. Please attach the PDF that was downloaded to this device.`);
+      window.open(`https://wa.me/${whatsappPhone}?text=${message}`, "_blank", "noopener,noreferrer");
+      setShareMessage("WhatsApp opened with a prepared message. Attach the saved PDF from your downloads before sending it.");
       return;
     }
 
@@ -274,12 +288,12 @@ export default function ManualInvoiceGenerator() {
     }
   }
 
-  if (generated?.pdfUrl) return <AdminShell><div className="mx-auto max-w-4xl space-y-4">
+  if (generated?.pdfUrl) return <AdminShell><div className="mx-auto max-w-2xl space-y-4">
     <section className="rounded-[1.8rem] bg-[var(--cocoa)] px-5 py-6 text-center text-[var(--cream-light)] sm:px-7 sm:py-8"><p className="glaze-eyebrow text-[var(--honey)]">Tax invoice {generated.invoiceNumber}</p><h1 className="mt-2 font-display text-4xl leading-none sm:text-5xl">PDF Generated Successfully!</h1><p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-white/65">The exact saved invoice is ready to share or download. No new invoice number will be created.</p></section>
-    <section className="rounded-[1.6rem] bg-[var(--cream-white)] p-3 sm:p-5"><iframe title={`Preview of ${generated.invoiceNumber}`} src={generated.pdfUrl} className="h-[60svh] min-h-[26rem] w-full rounded-xl border border-[var(--cocoa)]/10" /><div className="mt-4 grid gap-3 sm:grid-cols-2"><button type="button" onClick={() => void sharePdf()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 text-[10px] font-semibold uppercase tracking-[.12em] text-[#103d22]"><Share2 size={16} /> Share on WhatsApp</button><button type="button" onClick={downloadPdf} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[var(--cocoa)]/15 px-4 text-[10px] font-semibold uppercase tracking-[.12em]"><Download size={16} /> Download PDF</button></div><p className="mt-3 text-center text-xs leading-5 text-[var(--cocoa)]/60">On supported devices, sharing attaches this exact PDF to the system share sheet. Choose WhatsApp and confirm the recipient yourself.</p>{shareMessage && <p role="status" className="mt-3 rounded-xl bg-[#f4ebdf] p-3 text-sm leading-6 text-[var(--cocoa)]/70">{shareMessage}</p>}</section>
+    <section className="rounded-[1.6rem] bg-[var(--cream-white)] p-4 sm:p-5"><div className="grid gap-3 sm:grid-cols-2"><button type="button" onClick={() => void sharePdf()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 text-[10px] font-semibold uppercase tracking-[.12em] text-[#103d22]"><Share2 size={16} /> Share on WhatsApp</button><button type="button" onClick={downloadPdf} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[var(--cocoa)]/15 px-4 text-[10px] font-semibold uppercase tracking-[.12em]"><Download size={16} /> Download PDF</button></div><p className="mt-3 text-center text-xs leading-5 text-[var(--cocoa)]/60">The PDF download starts automatically. On supported devices, sharing attaches this exact PDF through the system share sheet; otherwise WhatsApp opens with a prepared message so you can attach the downloaded file.</p>{shareMessage && <p role="status" className="mt-3 rounded-xl bg-[#f4ebdf] p-3 text-sm leading-6 text-[var(--cocoa)]/70">{shareMessage}</p>}</section>
   </div></AdminShell>;
 
-  if (pendingPdf) return <AdminShell><div className="mx-auto max-w-xl rounded-[1.8rem] bg-[var(--cream-white)] p-5 text-center sm:p-7"><FileText size={28} className="mx-auto text-[var(--caramel)]" /><p className="glaze-eyebrow mt-4 text-[var(--caramel)]">Invoice saved</p><h1 className="mt-2 font-display text-4xl">Preparing your PDF</h1><p className="mt-3 text-sm leading-6 text-[var(--cocoa)]/65">{formError || "The saved PDF could not be loaded yet. Retry safely without creating another invoice."}</p><button type="button" onClick={() => { setFormError(""); void loadPdf(pendingPdf).then((invoice) => { setGenerated(invoice); setPendingPdf(null); }).catch((error) => setFormError(errorMessage(error))); }} className="glaze-primary-button mt-6 inline-flex min-h-12 items-center gap-2 rounded-full px-5 text-[10px] font-semibold uppercase tracking-[.12em]"><LoaderCircle size={16} /> Retry loading PDF</button></div></AdminShell>;
+  if (pendingPdf) return <AdminShell><div className="mx-auto max-w-xl rounded-[1.8rem] bg-[var(--cream-white)] p-5 text-center sm:p-7"><FileText size={28} className="mx-auto text-[var(--caramel)]" /><p className="glaze-eyebrow mt-4 text-[var(--caramel)]">Invoice saved</p><h1 className="mt-2 font-display text-4xl">Preparing your PDF</h1><p className="mt-3 text-sm leading-6 text-[var(--cocoa)]/65">{formError || "The saved PDF could not be loaded yet. Retry safely without creating another invoice."}</p><button type="button" onClick={() => { setFormError(""); void loadPdf(pendingPdf).then((invoice) => { setGenerated(invoice); downloadInvoicePdf(invoice); setPendingPdf(null); }).catch((error) => setFormError(errorMessage(error))); }} className="glaze-primary-button mt-6 inline-flex min-h-12 items-center gap-2 rounded-full px-5 text-[10px] font-semibold uppercase tracking-[.12em]"><LoaderCircle size={16} /> Retry loading PDF</button></div></AdminShell>;
 
   return <AdminShell><div className="mx-auto max-w-6xl space-y-4">
     <section className="rounded-[1.8rem] bg-[var(--cocoa)] px-5 py-5 text-[var(--cream-light)] shadow-[0_16px_42px_rgba(74,46,28,.13)] sm:px-7 sm:py-8">
@@ -306,11 +320,11 @@ export default function ManualInvoiceGenerator() {
 
         <section className="rounded-[1.6rem] bg-[var(--cream-white)] p-4 sm:p-6">
           <div className="flex items-end justify-between gap-3"><div><p className="glaze-eyebrow text-[var(--caramel)]">Line items</p><h2 className="mt-1 font-display text-3xl">What&apos;s on the invoice</h2></div><button type="button" onClick={() => setItems((current) => [...current, newItem()])} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--cocoa)] px-4 text-[9px] font-semibold uppercase tracking-[.12em] text-white"><Plus size={15} /> Add item</button></div>
-          <p className="mt-3 text-sm leading-6 text-[var(--cocoa)]/60">Known cake and safe biscuit classifications fill automatically. Unclassified products and custom items require an HSN and GST rate before an invoice can be generated.</p>
+          <p className="mt-3 text-sm leading-6 text-[var(--cocoa)]/60">Known cake and safe biscuit classifications fill automatically. For custom items, choose one of the approved HSN categories and confirm the GST rate before generating the invoice.</p>
           <div className="mt-5 space-y-4">{items.map((item, index) => {
             const selectedProduct = catalogue.find((product) => product.id === item.productId);
             const hasKnownClassification = Boolean(selectedProduct?.hsnCode && selectedProduct.gstRate !== null);
-            return <fieldset key={item.id} className="rounded-2xl border border-[var(--cocoa)]/10 bg-[#fffaf4] p-3 sm:p-4"><legend className="px-1 text-[8px] font-semibold uppercase tracking-[.13em] text-[var(--caramel)]">Item {index + 1}</legend><div className="grid gap-3 lg:grid-cols-12"><label className="grid gap-1.5 text-sm font-medium lg:col-span-5">Catalogue product or custom<select value={item.productId} onChange={(event) => chooseProduct(item.id, event.target.value)} className="glaze-field h-11 px-3"><option value="">Custom item</option>{catalogue.map((product) => <option key={product.id} value={product.id}>{product.name} - {money(product.price)}</option>)}</select></label><label className="grid gap-1.5 text-sm font-medium lg:col-span-4">Description<input required value={item.description} onChange={(event) => updateItem(item.id, { description: event.target.value })} className="glaze-field h-11 px-3" /></label><label className="grid gap-1.5 text-sm font-medium lg:col-span-1">Qty<input required value={item.quantity} onChange={(event) => updateItem(item.id, { quantity: Math.max(1, toWholeRupees(event.target.value)) })} className="glaze-field h-11 px-3" type="number" min="1" inputMode="numeric" /></label><label className="grid gap-1.5 text-sm font-medium lg:col-span-2">Unit price<input required value={item.unitPrice || ""} onChange={(event) => updateItem(item.id, { unitPrice: toWholeRupees(event.target.value) })} className="glaze-field h-11 px-3" type="number" min="0" inputMode="numeric" /></label><label className="grid gap-1.5 text-sm font-medium lg:col-span-4">HSN code<input required value={item.hsnCode} onChange={(event) => updateItem(item.id, { hsnCode: event.target.value.replace(/\D/g, "").slice(0, 8) })} className="glaze-field h-11 px-3" inputMode="numeric" maxLength={8} readOnly={hasKnownClassification} placeholder="Required" /></label><label className="grid gap-1.5 text-sm font-medium lg:col-span-4">GST rate<select value={item.gstRate} onChange={(event) => updateItem(item.id, { gstRate: event.target.value === "" ? "" : Number(event.target.value) })} className="glaze-field h-11 px-3" disabled={hasKnownClassification}><option value="">Choose rate</option>{gstRates.map((rate) => <option key={rate} value={rate}>{rate}%</option>)}</select></label><div className="flex items-end lg:col-span-4"><div className="flex min-h-11 w-full items-center justify-between rounded-xl bg-[#f4ebdf] px-3 text-sm"><span>{hasKnownClassification ? "Catalogue classification" : "Owner-selected classification"}</span>{items.length > 1 && <button type="button" onClick={() => setItems((current) => current.filter((candidate) => candidate.id !== item.id))} className="grid h-8 w-8 place-items-center rounded-full text-[#9b4e35] hover:bg-white" aria-label={`Remove item ${index + 1}`}><Trash2 size={15} /></button>}</div></div></div>{!hasKnownClassification && <p className="mt-3 text-xs leading-5 text-[#9b4e35]">No automatic classification was assigned. Confirm the HSN and GST rate before creating this tax invoice.</p>}</fieldset>;
+            return <fieldset key={item.id} className="rounded-2xl border border-[var(--cocoa)]/10 bg-[#fffaf4] p-3 sm:p-4"><legend className="px-1 text-[8px] font-semibold uppercase tracking-[.13em] text-[var(--caramel)]">Item {index + 1}</legend><div className="grid gap-3 lg:grid-cols-12"><label className="grid gap-1.5 text-sm font-medium lg:col-span-5">Catalogue product or custom<select value={item.productId} onChange={(event) => chooseProduct(item.id, event.target.value)} className="glaze-field h-11 px-3"><option value="">Custom item</option>{catalogue.map((product) => <option key={product.id} value={product.id}>{product.name} - {money(product.price)}</option>)}</select></label><label className="grid gap-1.5 text-sm font-medium lg:col-span-4">Description<input required value={item.description} onChange={(event) => updateItem(item.id, { description: event.target.value })} className="glaze-field h-11 px-3" /></label><label className="grid gap-1.5 text-sm font-medium lg:col-span-1">Qty<input required value={item.quantity} onChange={(event) => updateItem(item.id, { quantity: Math.max(1, toWholeRupees(event.target.value)) })} className="glaze-field h-11 px-3" type="number" min="1" inputMode="numeric" /></label><label className="grid gap-1.5 text-sm font-medium lg:col-span-2">Unit price<input required value={item.unitPrice || ""} onChange={(event) => updateItem(item.id, { unitPrice: toWholeRupees(event.target.value) })} className="glaze-field h-11 px-3" type="number" min="0" inputMode="numeric" /></label><label className="grid gap-1.5 text-sm font-medium lg:col-span-4">HSN classification<select required value={item.hsnCode} onChange={(event) => updateItem(item.id, { hsnCode: event.target.value })} className="glaze-field h-11 px-3" disabled={hasKnownClassification}><option value="">Choose HSN category</option>{knownTaxClassifications.map((classification) => <option key={classification.hsnCode} value={classification.hsnCode}>{classification.label} — {displayHsn(classification.hsnCode)}</option>)}</select></label><label className="grid gap-1.5 text-sm font-medium lg:col-span-4">GST rate<select value={item.gstRate} onChange={(event) => updateItem(item.id, { gstRate: event.target.value === "" ? "" : Number(event.target.value) })} className="glaze-field h-11 px-3" disabled={hasKnownClassification}><option value="">Choose rate</option>{gstRates.map((rate) => <option key={rate} value={rate}>{rate}%</option>)}</select></label><div className="flex items-end lg:col-span-4"><div className="flex min-h-11 w-full items-center justify-between rounded-xl bg-[#f4ebdf] px-3 text-sm"><span>{hasKnownClassification ? "Catalogue classification" : "Owner-selected classification"}</span>{items.length > 1 && <button type="button" onClick={() => setItems((current) => current.filter((candidate) => candidate.id !== item.id))} className="grid h-8 w-8 place-items-center rounded-full text-[#9b4e35] hover:bg-white" aria-label={`Remove item ${index + 1}`}><Trash2 size={15} /></button>}</div></div></div>{!hasKnownClassification && <p className="mt-3 text-xs leading-5 text-[#9b4e35]">No automatic classification was assigned. Choose the correct HSN category and GST rate before creating this tax invoice.</p>}</fieldset>;
           })}</div>
         </section>
       </div>

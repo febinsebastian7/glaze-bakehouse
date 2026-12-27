@@ -13,6 +13,7 @@ import { useStore } from "@/components/store/StoreProvider";
 const money = (amount: number) => `₹${amount.toLocaleString("en-IN")}`;
 type Step = "details" | "choice" | "review";
 type AccountState = "loading" | "guest" | "authenticated";
+type AddressMode = "saved" | "different";
 
 type SavedAddress = {
   fullName: string;
@@ -142,6 +143,9 @@ function CheckoutContent() {
   const [locationMessage, setLocationMessage] = useState("");
   const [paymentMessage, setPaymentMessage] = useState("");
   const [accountState, setAccountState] = useState<AccountState>("loading");
+  const [accountEmail, setAccountEmail] = useState("");
+  const [savedAddress, setSavedAddress] = useState<SavedAddress | null>(null);
+  const [addressMode, setAddressMode] = useState<AddressMode>("different");
   const [addressMessage, setAddressMessage] = useState("");
   const [savingAddress, setSavingAddress] = useState(false);
   const [isPaymentProcessing, setIsPaymentProcessing] = useState(false);
@@ -150,6 +154,7 @@ function CheckoutContent() {
   const addressLoaded = useRef(false);
   const { cartItems, checkout, checkoutRestored, updateCheckout, checkoutNotes, setCheckoutNotes, clearCart, resetCheckout, storeOpen } = useStore();
   const isDelivery = checkout.fulfilment === "DELIVERY";
+  const usingSavedAddress = accountState === "authenticated" && isDelivery && addressMode === "saved" && savedAddress !== null;
 
   useEffect(() => {
     void loadRazorpayCheckout().catch(() => undefined);
@@ -172,6 +177,7 @@ function CheckoutContent() {
       });
       const result = await response.json().catch(() => ({})) as { address?: SavedAddress; message?: string };
       if (!response.ok || !result.address) throw new Error(result.message ?? "Your address could not be saved. Please try again.");
+      setSavedAddress(result.address);
       updateCheckout(result.address);
       setAddressMessage("Address saved to your account.");
       return true;
@@ -190,14 +196,15 @@ function CheckoutContent() {
     void (async () => {
       try {
         const sessionResponse = await fetch("/api/auth/session", { cache: "no-store" });
-        const session = await sessionResponse.json().catch(() => ({})) as { user?: unknown };
+        const session = await sessionResponse.json().catch(() => ({})) as { user?: { email?: unknown } | null };
         if (!active) return;
         if (!sessionResponse.ok || !session.user) {
           setAccountState("guest");
           return;
         }
 
-        setAccountState("authenticated");
+        const sessionEmail = typeof session.user.email === "string" ? session.user.email : "";
+        setAccountEmail(sessionEmail);
         const addressResponse = await fetch("/api/account/address", { cache: "no-store" });
         if (!active) return;
         if (addressResponse.status === 401) {
@@ -208,10 +215,22 @@ function CheckoutContent() {
         if (!addressResponse.ok) {
           setAddressMessage(result.message ?? "Saved addresses could not be loaded. You can enter the address below and try again.");
         } else if (result.address) {
-          updateCheckout(result.address);
-          setAddressMessage("Your saved address is ready to review or update.");
+          setSavedAddress(result.address);
+          if (requestedStep === "choice") {
+            // A customer who has just signed in deliberately supplied this
+            // checkout address. Keep that draft instead of replacing it with
+            // an older saved address before it can be persisted.
+            setAddressMode("different");
+          } else {
+            setAddressMode("saved");
+            updateCheckout({ ...result.address, email: sessionEmail });
+            setAddressMessage("Your saved address is selected.");
+          }
+        } else {
+          setAddressMode("different");
         }
         addressLoaded.current = true;
+        setAccountState("authenticated");
         if (requestedStep === "choice") setStep("details");
       } catch {
         if (active) setAccountState("guest");
@@ -220,6 +239,19 @@ function CheckoutContent() {
 
     return () => { active = false; };
   }, [checkoutRestored, requestedStep, updateCheckout]);
+
+  const selectSavedAddress = () => {
+    if (!savedAddress) return;
+    updateCheckout({ ...savedAddress, email: accountEmail || checkout.email });
+    setAddressMode("saved");
+    setAddressMessage("Your saved address is selected.");
+    setLocationMessage("");
+  };
+
+  const useDifferentAddress = () => {
+    setAddressMode("different");
+    setAddressMessage("Enter the address you would like to use for this order.");
+  };
 
   useEffect(() => {
     if (!checkoutRestored || accountState !== "authenticated" || !addressLoaded.current || requestedStep !== "choice" || loginAddressHandled.current) return;
@@ -233,7 +265,14 @@ function CheckoutContent() {
       setStep("details");
       return;
     }
-    void saveAddress().then((saved) => setStep(saved ? "review" : "details"));
+    void saveAddress().then((saved) => {
+      if (saved) {
+        setAddressMode("saved");
+        setStep("review");
+      } else {
+        setStep("details");
+      }
+    });
   }, [accountState, checkout, checkoutRestored, isDelivery, requestedStep]);
 
   const markPaymentFailed = async (trackingToken?: string) => {
@@ -251,11 +290,19 @@ function CheckoutContent() {
 
   const saveDetails = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!checkout.email.trim()) {
+      setAddressMessage("An email address is required before continuing to payment.");
+      return;
+    }
     if (isDelivery && (!checkout.address.trim() || !checkout.area.trim() || !checkout.pincode.trim())) {
       setLocationMessage("Please complete your delivery address, area and pincode.");
       return;
     }
     setLocationMessage("");
+    if (usingSavedAddress) {
+      setStep("review");
+      return;
+    }
     if (accountState === "authenticated") {
       if (await saveAddress()) setStep("review");
       return;
@@ -424,7 +471,7 @@ function CheckoutContent() {
                 <h1 className="mt-3 font-display text-4xl md:text-5xl">Where should we send the sweetness?</h1>
                 {accountState === "authenticated" && addressMessage && <p role="status" className="mt-4 rounded-xl bg-white/65 px-3 py-2 text-sm leading-5 text-[var(--cocoa)]/70">{addressMessage}</p>}
                 {!storeOpen && <p role="status" className="mt-4 rounded-xl bg-[#fff1ec] px-3 py-2 text-sm leading-5 text-[#8b4935]">Currently Not Accepting Orders. Your bag is safe, but checkout is paused.</p>}
-                <section className="mt-5 sm:mt-8">
+                {!usingSavedAddress && <section className="mt-5 sm:mt-8">
                   <h2 className="font-display text-2xl">Your details</h2>
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     <label>
@@ -462,7 +509,7 @@ function CheckoutContent() {
                       />
                     </label>
                   </div>
-                </section>
+                </section>}
                 <section className="mt-6 border-t border-[var(--cocoa)]/10 pt-5 sm:mt-8 sm:pt-7">
                   <div className="flex items-center justify-between">
                     <h2 className="font-display text-2xl">Delivery or pickup</h2>
@@ -485,6 +532,31 @@ function CheckoutContent() {
                   </div>
                   {isDelivery ? (
                     <>
+                      {savedAddress && (
+                        <section className="mt-4 rounded-2xl border border-[var(--cocoa)]/12 bg-white/55 p-4">
+                          <p className="glaze-label">Saved delivery address</p>
+                          <button
+                            type="button"
+                            onClick={selectSavedAddress}
+                            aria-pressed={usingSavedAddress}
+                            className={`mt-2 block w-full rounded-xl border p-3 text-left transition ${usingSavedAddress ? "border-[var(--caramel)] bg-[#fff8ee]" : "border-[var(--cocoa)]/12 bg-white/60 hover:border-[var(--caramel)]"}`}
+                          >
+                            <span className="block font-medium text-[var(--cocoa)]">{savedAddress.fullName}</span>
+                            <span className="mt-1 block text-sm leading-6 text-[var(--cocoa)]/65">{savedAddress.address}, {savedAddress.area}, {savedAddress.pincode}</span>
+                            <span className="mt-1 block text-xs text-[var(--cocoa)]/55">WhatsApp: {savedAddress.whatsapp}</span>
+                          </button>
+                          {usingSavedAddress ? (
+                            <button type="button" onClick={useDifferentAddress} className="mt-3 text-[9px] font-semibold uppercase tracking-[.13em] text-[var(--caramel)] hover:text-[var(--cocoa)]">
+                              Deliver to a different address
+                            </button>
+                          ) : (
+                            <button type="button" onClick={selectSavedAddress} className="mt-3 text-[9px] font-semibold uppercase tracking-[.13em] text-[var(--caramel)] hover:text-[var(--cocoa)]">
+                              Use this saved address
+                            </button>
+                          )}
+                        </section>
+                      )}
+                      {!usingSavedAddress && <>
                       <button
                         type="button"
                         onClick={useLocation}
@@ -543,6 +615,7 @@ function CheckoutContent() {
                           />
                         </label>
                       </div>
+                      </>}
                     </>
                   ) : (
                     <p className="mt-4 rounded-xl bg-white/60 p-4 text-sm leading-6 text-[var(--cocoa)]/65">
@@ -571,6 +644,17 @@ function CheckoutContent() {
                       />
                     </label>
                   </div>
+                  {usingSavedAddress && (
+                    <label className="mt-4 block">
+                      <span className="glaze-label">Special instructions for your order <em className="normal-case tracking-normal">(optional)</em></span>
+                      <textarea
+                        value={checkoutNotes}
+                        onChange={(event) => setCheckoutNotes(event.target.value)}
+                        className="glaze-field mt-2 min-h-24 resize-none p-3"
+                        placeholder="e.g. Please write Happy Birthday Priya on the cake."
+                      />
+                    </label>
+                  )}
                 </section>
                 <button disabled={savingAddress || accountState === "loading"} className="glaze-primary-button mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-full text-[9px] font-semibold uppercase tracking-[.16em] disabled:opacity-60 sm:mt-8">
                   {accountState === "loading" ? <><LoaderCircle size={14} className="animate-spin" /> Checking account</> : savingAddress ? <><LoaderCircle size={14} className="animate-spin" /> Saving address</> : <>{accountState === "authenticated" ? "Save and continue" : "Done"} <Check size={14} /></>}

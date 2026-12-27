@@ -167,7 +167,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const load = window.setTimeout(() => { void refreshProducts(); void refreshPublicReviews(); void refreshStoreAvailability(); }, 0);
-    return () => window.clearTimeout(load);
+    const availabilityPoll = window.setInterval(() => { void refreshStoreAvailability(); }, 30_000);
+    return () => {
+      window.clearTimeout(load);
+      window.clearInterval(availabilityPoll);
+    };
   }, [refreshProducts, refreshPublicReviews, refreshStoreAvailability]);
   useEffect(() => {
     const restore = window.setTimeout(() => {
