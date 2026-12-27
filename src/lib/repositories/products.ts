@@ -96,7 +96,21 @@ export async function listPublicProducts() {
     include: { flavour: true },
     orderBy: [{ displayOrder: "asc" }, { createdAt: "asc" }],
   });
+
   return products.map(mapProduct);
+}
+
+/** Fetch one public product by its URL slug. Hidden products are never exposed. */
+export async function getPublicProductBySlug(slug: string) {
+  const product = await prisma.product.findFirst({
+    where: {
+      slug,
+      availability: { not: ProductAvailability.HIDDEN },
+    },
+    include: { flavour: true },
+  });
+
+  return product ? mapProduct(product) : null;
 }
 
 export async function createProduct(input: ProductWriteInput) {

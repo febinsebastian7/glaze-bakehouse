@@ -1,4 +1,6 @@
+
 import type { Metadata } from "next";
+import { rootMetadata } from "@/lib/seo/metadata";
 import {
   Cormorant_Garamond,
   DM_Sans,
@@ -27,30 +29,7 @@ const script = Allura({
   weight: "400",
 });
 
-export const metadata: Metadata = {
-  metadataBase: new URL("https://glazebakehouse.com"),
-  title: {
-    default: "Glaze Bakehouse | Cakes Made for Sweet Moments",
-    template: "%s | Glaze Bakehouse",
-  },
-  description:
-    "Handcrafted celebration cakes, custom cakes and freshly baked desserts made with love at Glaze Bakehouse.",
-  keywords: [
-    "Glaze Bakehouse",
-    "cakes",
-    "custom cakes",
-    "birthday cakes",
-    "celebration cakes",
-    "bakery",
-  ],
-  openGraph: {
-    title: "Glaze Bakehouse",
-    description: "Made for your sweetest moments.",
-    url: "https://glazebakehouse.com",
-    siteName: "Glaze Bakehouse",
-    type: "website",
-  },
-};
+export const metadata: Metadata = rootMetadata();
 
 export default function RootLayout({
   children,
