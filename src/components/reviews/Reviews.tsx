@@ -64,19 +64,24 @@ export default function ReviewsSection() {
             {publishedReviews.map((review) => (
               <article
                 key={review.id}
-                className="rounded-[1.5rem] border border-[var(--cocoa)]/10 bg-[var(--vanilla)] p-7 md:p-9"
+                className="rounded-2xl border border-[var(--cocoa)]/10 bg-[var(--vanilla)] p-5 md:rounded-[1.5rem] md:p-9"
               >
                 <div className="flex gap-1 text-[var(--caramel)]">
                   {Array.from({ length: review.rating }).map((_, index) => (
-                    <Star key={index} size={14} fill="currentColor" />
+                    <Star
+                      key={index}
+                      size={12}
+                      className="md:h-3.5 md:w-3.5"
+                      fill="currentColor"
+                    />
                   ))}
                 </div>
 
-                <blockquote className="mt-7 font-display text-2xl leading-tight">
+                <blockquote className="mt-4 font-display text-lg leading-snug md:mt-7 md:text-2xl md:leading-tight">
                   “{review.cleanedText || review.originalText}”
                 </blockquote>
 
-                <p className="mt-8 text-[8px] font-semibold uppercase tracking-[0.18em] text-[var(--cocoa)]/50">
+                <p className="mt-5 text-[8px] font-semibold uppercase tracking-[0.15em] text-[var(--cocoa)]/50 md:mt-8 md:tracking-[0.18em]">
                   — {review.displayName || review.customerName}
                 </p>
               </article>
