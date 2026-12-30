@@ -101,6 +101,7 @@ type InvoicePdfItem = {
 
 type InvoicePdfData = {
   invoiceNumber: string;
+  serialNumber?: number | null;
   invoiceIssuedAt: string;
   customer: {
     name: string;
@@ -131,6 +132,7 @@ type InvoicePdfData = {
 
 export type ManualInvoicePdfInput = {
   invoiceNumber: string;
+  serialNumber?: number | null;
   invoiceIssuedAt: string;
   source: ManualInvoiceSource;
   customer: InvoicePdfData["customer"];
@@ -188,6 +190,7 @@ function onlineInvoicePdfData(order: OrderRecord): InvoicePdfData {
 function manualInvoicePdfData(input: ManualInvoicePdfInput): InvoicePdfData {
   return {
     invoiceNumber: input.invoiceNumber,
+    serialNumber: input.serialNumber ?? null,
     invoiceIssuedAt: input.invoiceIssuedAt,
     customer: input.customer,
     detailsHeading: "INVOICE DETAILS",
@@ -326,18 +329,38 @@ async function renderInvoicePdf(invoice: InvoicePdfData): Promise<Buffer> {
     doc.font("Helvetica")
       .fontSize(8)
       .fillColor(C.dark)
-      .text(`Invoice No.: ${invoice.invoiceNumber}`, 345, 82, {
+      .text(`Invoice No.: ${invoice.invoiceNumber}`, 345, invoice.serialNumber != null ? 77 : 82, {
         width: 194,
         align: "right",
       })
-      .text(`Invoice Date: ${invoiceDate}`, 345, 97, {
-        width: 194,
-        align: "right",
-      })
-      .text(invoice.sourceLabel, 345, 112, {
-        width: 194,
-        align: "right",
-      });
+      .text(
+        invoice.serialNumber != null ? `SI No.: ${invoice.serialNumber}` : `Invoice Date: ${invoiceDate}`,
+        345,
+        invoice.serialNumber != null ? 90 : 97,
+        {
+          width: 194,
+          align: "right",
+        }
+      )
+      .text(
+        invoice.serialNumber != null ? `Invoice Date: ${invoiceDate}` : invoice.sourceLabel,
+        345,
+        invoice.serialNumber != null ? 103 : 112,
+        {
+          width: 194,
+          align: "right",
+        }
+      );
+
+    if (invoice.serialNumber != null) {
+      doc.font("Helvetica")
+        .fontSize(8)
+        .fillColor(C.dark)
+        .text(invoice.sourceLabel, 345, 116, {
+          width: 194,
+          align: "right",
+        });
+    }
 
     line(doc, 53, 153, 542, 153, C.blueLine);
 

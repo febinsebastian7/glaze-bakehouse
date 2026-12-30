@@ -277,9 +277,16 @@ model InvoiceSequence {
   updatedAt     DateTime @updatedAt
 }
 
+model ManualInvoiceSequence {
+  id         String   @id @default("primary")
+  lastNumber Int      @default(280)
+  updatedAt  DateTime @updatedAt
+}
+
 model ManualInvoice {
   id                   String              @id @default(cuid())
   invoiceNumber        String              @unique
+  serialNumber         Int?                @unique
   financialYear        String
   source               ManualInvoiceSource @default(OFFLINE)
   customerName         String

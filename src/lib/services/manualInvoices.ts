@@ -16,6 +16,7 @@ import { inferProductTaxClassification } from "@/lib/commerce/taxClassification"
 import { prisma } from "@/lib/db/prisma";
 import { reserveInvoiceNumber } from "@/lib/services/invoiceNumber";
 import { generateManualInvoicePdf } from "@/lib/services/invoicePdf";
+import { allocateNextManualSerialNumber } from "@/lib/services/manualInvoiceSequence";
 
 type ManualInvoicePayload = Record<string, unknown>;
 
@@ -229,8 +230,10 @@ export async function createManualInvoice(value: unknown, createdByUid: string) 
     });
     const issuedAt = new Date();
     const sequence = await reserveInvoiceNumber(transaction, issuedAt);
+    const serialNumber = await allocateNextManualSerialNumber(transaction);
     const pdf = await generateManualInvoicePdf({
       invoiceNumber: sequence.invoiceNumber,
+      serialNumber,
       invoiceIssuedAt: issuedAt.toISOString(),
       source: input.source,
       customer: {
@@ -247,6 +250,7 @@ export async function createManualInvoice(value: unknown, createdByUid: string) 
     const invoice = await transaction.manualInvoice.create({
       data: {
         invoiceNumber: sequence.invoiceNumber,
+        serialNumber,
         financialYear: sequence.financialYear,
         source: input.source,
         customerName: input.customerName,
@@ -290,7 +294,7 @@ export async function createManualInvoice(value: unknown, createdByUid: string) 
           })),
         },
       },
-      select: { id: true, invoiceNumber: true, customerPhone: true },
+      select: { id: true, invoiceNumber: true, serialNumber: true, customerPhone: true },
     });
 
     return invoice;

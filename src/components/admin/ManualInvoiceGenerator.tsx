@@ -31,9 +31,15 @@ type InvoiceItemDraft = {
 type GeneratedInvoice = {
   id: string;
   invoiceNumber: string;
+  serialNumber?: number | null;
   customerPhone: string;
   pdfUrl?: string;
   pdfBlob?: Blob;
+};
+
+type SequenceState = {
+  lastIssuedSerialNumber: number;
+  nextSerialNumber: number;
 };
 
 const gstRates = [0, 5, 12, 18, 28];
@@ -97,8 +103,14 @@ export default function ManualInvoiceGenerator() {
   const [formError, setFormError] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [generated, setGenerated] = useState<GeneratedInvoice | null>(null);
-  const [pendingPdf, setPendingPdf] = useState<Pick<GeneratedInvoice, "id" | "invoiceNumber" | "customerPhone"> | null>(null);
+  const [pendingPdf, setPendingPdf] = useState<Pick<GeneratedInvoice, "id" | "invoiceNumber" | "serialNumber" | "customerPhone"> | null>(null);
   const [shareMessage, setShareMessage] = useState("");
+  const [sequence, setSequence] = useState<SequenceState | null>(null);
+  const [sequenceLoading, setSequenceLoading] = useState(true);
+  const [sequenceError, setSequenceError] = useState("");
+  const [sequenceSuccess, setSequenceSuccess] = useState("");
+  const [nextSerialInput, setNextSerialInput] = useState("");
+  const [isSavingSequence, setIsSavingSequence] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -111,6 +123,27 @@ export default function ManualInvoiceGenerator() {
       })
       .catch((error: unknown) => {
         if (active) setCatalogueError(errorMessage(error));
+      });
+
+    void fetch("/api/admin/invoices/sequence", { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({})) as Partial<SequenceState> & { message?: string };
+        if (!response.ok || typeof payload.lastIssuedSerialNumber !== "number" || typeof payload.nextSerialNumber !== "number") {
+          throw new Error(payload.message ?? "The invoice serial number sequence could not be loaded.");
+        }
+        if (active) {
+          setSequence({
+            lastIssuedSerialNumber: payload.lastIssuedSerialNumber,
+            nextSerialNumber: payload.nextSerialNumber,
+          });
+          setNextSerialInput(String(payload.nextSerialNumber));
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setSequenceError(errorMessage(error));
+      })
+      .finally(() => {
+        if (active) setSequenceLoading(false);
       });
 
     return () => { active = false; };
@@ -174,7 +207,7 @@ export default function ManualInvoiceGenerator() {
     });
   }
 
-  async function loadPdf(invoice: Pick<GeneratedInvoice, "id" | "invoiceNumber" | "customerPhone">) {
+  async function loadPdf(invoice: Pick<GeneratedInvoice, "id" | "invoiceNumber" | "serialNumber" | "customerPhone">) {
     const response = await fetch(`/api/admin/invoices/${encodeURIComponent(invoice.id)}/pdf`, { cache: "no-store" });
     if (!response.ok) {
       const result = await response.json().catch(() => ({})) as { message?: string };
@@ -218,14 +251,23 @@ export default function ManualInvoiceGenerator() {
           deliveryGstRate: deliveryCharge ? (deliveryGstRate === "" ? calculation.totals.deliveryGstRate : deliveryGstRate) : 0,
         }),
       });
-      const invoice = await response.json().catch(() => ({})) as { id?: string; invoiceNumber?: string; customerPhone?: string; message?: string };
+      const invoice = await response.json().catch(() => ({})) as { id?: string; invoiceNumber?: string; serialNumber?: number | null; customerPhone?: string; message?: string };
       if (!response.ok || !invoice.id || !invoice.invoiceNumber || !invoice.customerPhone) {
         throw new Error(invoice.message ?? "The invoice could not be generated.");
+      }
+
+      if (typeof invoice.serialNumber === "number") {
+        setSequence({
+          lastIssuedSerialNumber: invoice.serialNumber,
+          nextSerialNumber: invoice.serialNumber + 1,
+        });
+        setNextSerialInput(String(invoice.serialNumber + 1));
       }
 
       const persistedInvoice = {
         id: invoice.id,
         invoiceNumber: invoice.invoiceNumber,
+        serialNumber: invoice.serialNumber ?? null,
         customerPhone: invoice.customerPhone,
       };
       try {
@@ -241,6 +283,47 @@ export default function ManualInvoiceGenerator() {
       setFormError(errorMessage(error));
     } finally {
       setIsGenerating(false);
+    }
+  }
+
+  async function saveNextSerialNumber() {
+    setSequenceError("");
+    setSequenceSuccess("");
+
+    const trimmed = nextSerialInput.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      setSequenceError("Enter a positive whole number for Next SI Number (no decimals or negative values).");
+      return;
+    }
+
+    const parsed = Number(trimmed);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+      setSequenceError("Next SI Number must be a positive whole number greater than zero.");
+      return;
+    }
+
+    setIsSavingSequence(true);
+    try {
+      const response = await fetch("/api/admin/invoices/sequence", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nextSerialNumber: parsed }),
+      });
+      const payload = await response.json().catch(() => ({})) as Partial<SequenceState> & { message?: string };
+      if (!response.ok || typeof payload.lastIssuedSerialNumber !== "number" || typeof payload.nextSerialNumber !== "number") {
+        throw new Error(payload.message ?? "The next SI number could not be updated.");
+      }
+
+      setSequence({
+        lastIssuedSerialNumber: payload.lastIssuedSerialNumber,
+        nextSerialNumber: payload.nextSerialNumber,
+      });
+      setNextSerialInput(String(payload.nextSerialNumber));
+      setSequenceSuccess(`Updated. Last issued SI number is now ${payload.lastIssuedSerialNumber}, and the next invoice will receive ${payload.nextSerialNumber}.`);
+    } catch (error) {
+      setSequenceError(errorMessage(error));
+    } finally {
+      setIsSavingSequence(false);
     }
   }
 
@@ -289,7 +372,7 @@ export default function ManualInvoiceGenerator() {
   }
 
   if (generated?.pdfUrl) return <AdminShell><div className="mx-auto max-w-2xl space-y-4">
-    <section className="rounded-[1.8rem] bg-[var(--cocoa)] px-5 py-6 text-center text-[var(--cream-light)] sm:px-7 sm:py-8"><p className="glaze-eyebrow text-[var(--honey)]">Tax invoice {generated.invoiceNumber}</p><h1 className="mt-2 font-display text-4xl leading-none sm:text-5xl">PDF Generated Successfully!</h1><p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-white/65">The exact saved invoice is ready to share or download. No new invoice number will be created.</p></section>
+    <section className="rounded-[1.8rem] bg-[var(--cocoa)] px-5 py-6 text-center text-[var(--cream-light)] sm:px-7 sm:py-8"><p className="glaze-eyebrow text-[var(--honey)]">Tax invoice {generated.invoiceNumber}{generated.serialNumber != null ? ` • SI No. ${generated.serialNumber}` : ""}</p><h1 className="mt-2 font-display text-4xl leading-none sm:text-5xl">PDF Generated Successfully!</h1><p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-white/65">The exact saved invoice is ready to share or download. No new invoice number will be created.</p></section>
     <section className="rounded-[1.6rem] bg-[var(--cream-white)] p-4 sm:p-5"><div className="grid gap-3 sm:grid-cols-2"><button type="button" onClick={() => void sharePdf()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 text-[10px] font-semibold uppercase tracking-[.12em] text-[#103d22]"><Share2 size={16} /> Share on WhatsApp</button><button type="button" onClick={downloadPdf} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[var(--cocoa)]/15 px-4 text-[10px] font-semibold uppercase tracking-[.12em]"><Download size={16} /> Download PDF</button></div><p className="mt-3 text-center text-xs leading-5 text-[var(--cocoa)]/60">The PDF download starts automatically. On supported devices, sharing attaches this exact PDF through the system share sheet; otherwise WhatsApp opens with a prepared message so you can attach the downloaded file.</p>{shareMessage && <p role="status" className="mt-3 rounded-xl bg-[#f4ebdf] p-3 text-sm leading-6 text-[var(--cocoa)]/70">{shareMessage}</p>}</section>
   </div></AdminShell>;
 
@@ -300,6 +383,53 @@ export default function ManualInvoiceGenerator() {
       <p className="glaze-eyebrow text-[var(--honey)]">Manual tax invoice</p>
       <h1 className="mt-2 font-display text-4xl leading-none sm:text-5xl">Create once. Share with confidence.</h1>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-white/65">For offline, WhatsApp, and phone orders. This creates an independent tax invoice - it never creates a Razorpay order or sends a customer notification.</p>
+    </section>
+
+    <section className="rounded-[1.6rem] bg-[var(--cream-white)] p-4 sm:p-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="glaze-eyebrow text-[var(--caramel)]">Serial number</p>
+          <h2 className="mt-1 font-display text-2xl sm:text-3xl">Invoice Serial Number Sequence</h2>
+        </div>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.4fr_auto] lg:items-end">
+        <div className="rounded-2xl bg-[#f4ebdf] px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-[.08em] text-[var(--cocoa)]/60">Current / Last Issued SI Number</p>
+          <p className="mt-1 font-display text-2xl leading-none text-[var(--cocoa)]">{sequenceLoading ? "..." : sequence ? sequence.lastIssuedSerialNumber : "—"}</p>
+        </div>
+        <div className="rounded-2xl bg-[#f4ebdf] px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-[.08em] text-[var(--cocoa)]/60">Next SI Number</p>
+          <p className="mt-1 font-display text-2xl leading-none text-[var(--cocoa)]">{sequenceLoading ? "..." : sequence ? sequence.nextSerialNumber : "—"}</p>
+        </div>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Set Next SI Number
+          <input
+            type="number"
+            min="1"
+            step="1"
+            inputMode="numeric"
+            value={nextSerialInput}
+            onChange={(event) => {
+              setNextSerialInput(event.target.value);
+              setSequenceError("");
+              setSequenceSuccess("");
+            }}
+            className="glaze-field h-11 px-3"
+            placeholder="e.g. 281"
+            disabled={sequenceLoading || isSavingSequence}
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => void saveNextSerialNumber()}
+          disabled={sequenceLoading || isSavingSequence}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[var(--cocoa)] px-5 text-[10px] font-semibold uppercase tracking-[.12em] text-white disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {isSavingSequence ? <><LoaderCircle size={15} className="animate-spin" /> Saving...</> : "Save / Update"}
+        </button>
+      </div>
+      {sequenceError && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">{sequenceError}</p>}
+      {sequenceSuccess && <p role="status" className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{sequenceSuccess}</p>}
     </section>
 
     {catalogueError && <p role="status" className="rounded-2xl bg-red-50 px-4 py-3 text-sm leading-6 text-red-800">{catalogueError}</p>}
