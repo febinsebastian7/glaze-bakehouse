@@ -99,27 +99,21 @@ export async function setNextManualSerialNumber(
     // Acquire a row-level lock BEFORE reading MAX(serialNumber) so any
     // concurrent invoice creation or sequence adjustment serializes here and
     // our subsequent aggregate sees the latest committed state.
-    const [sequenceRow] = await transaction.$queryRaw<{ lastNumber: number }[]>`
+    await transaction.$queryRaw<{ lastNumber: number }[]>`
       SELECT "lastNumber"
       FROM "ManualInvoiceSequence"
       WHERE "id" = ${MANUAL_INVOICE_SEQUENCE_ID}
       FOR UPDATE
     `;
-    const currentLastNumber = sequenceRow?.lastNumber ?? DEFAULT_LAST_SERIAL_NUMBER;
 
     const maxInvoice = await transaction.manualInvoice.aggregate({
       _max: { serialNumber: true },
     });
-    const maxExisting = maxInvoice._max.serialNumber ?? 0;
-    const highestCommittedNumber = Math.max(currentLastNumber, maxExisting);
+    const maxExisting = maxInvoice._max.serialNumber;
 
-    if (nextSerialNumber <= highestCommittedNumber) {
-      const reason =
-        maxExisting >= currentLastNumber
-          ? `SI number ${maxExisting} has already been issued`
-          : `the current sequence is already at ${currentLastNumber}`;
+    if (maxExisting !== null && nextSerialNumber <= maxExisting) {
       throw new ManualInvoiceSequenceError(
-        `Cannot set Next SI Number to ${nextSerialNumber} because ${reason}. Choose a number greater than ${highestCommittedNumber}.`,
+        `Cannot set Next SI Number to ${nextSerialNumber} because SI number ${maxExisting} has already been issued. Choose a number greater than ${maxExisting}.`,
         409
       );
     }
