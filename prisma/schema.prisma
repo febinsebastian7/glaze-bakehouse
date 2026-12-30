@@ -286,7 +286,7 @@ model ManualInvoiceSequence {
 model ManualInvoice {
   id                   String              @id @default(cuid())
   invoiceNumber        String              @unique
-  serialNumber         Int?                @unique
+  serialNumber         Int?
   financialYear        String
   source               ManualInvoiceSource @default(OFFLINE)
   customerName         String

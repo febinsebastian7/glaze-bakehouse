@@ -37,19 +37,12 @@ export function validateNextSerialNumber(value: unknown): number {
 }
 
 export async function getManualInvoiceSequence(): Promise<ManualInvoiceSequenceState> {
-  const [sequence, maxInvoice] = await Promise.all([
-    prisma.manualInvoiceSequence.findUnique({
-      where: { id: MANUAL_INVOICE_SEQUENCE_ID },
-      select: { lastNumber: true },
-    }),
-    prisma.manualInvoice.aggregate({
-      _max: { serialNumber: true },
-    }),
-  ]);
+  const sequence = await prisma.manualInvoiceSequence.findUnique({
+    where: { id: MANUAL_INVOICE_SEQUENCE_ID },
+    select: { lastNumber: true },
+  });
 
-  const sequenceLastNumber = sequence?.lastNumber ?? DEFAULT_LAST_SERIAL_NUMBER;
-  const maxExisting = maxInvoice._max.serialNumber ?? 0;
-  const lastIssuedSerialNumber = Math.max(sequenceLastNumber, maxExisting);
+  const lastIssuedSerialNumber = sequence?.lastNumber ?? DEFAULT_LAST_SERIAL_NUMBER;
 
   return {
     lastIssuedSerialNumber,
@@ -96,27 +89,14 @@ export async function setNextManualSerialNumber(
       ON CONFLICT ("id") DO NOTHING
     `;
 
-    // Acquire a row-level lock BEFORE reading MAX(serialNumber) so any
-    // concurrent invoice creation or sequence adjustment serializes here and
-    // our subsequent aggregate sees the latest committed state.
+    // Acquire a row-level lock so concurrent invoice creations and manual
+    // sequence adjustments serialize cleanly on the primary row.
     await transaction.$queryRaw<{ lastNumber: number }[]>`
       SELECT "lastNumber"
       FROM "ManualInvoiceSequence"
       WHERE "id" = ${MANUAL_INVOICE_SEQUENCE_ID}
       FOR UPDATE
     `;
-
-    const maxInvoice = await transaction.manualInvoice.aggregate({
-      _max: { serialNumber: true },
-    });
-    const maxExisting = maxInvoice._max.serialNumber;
-
-    if (maxExisting !== null && nextSerialNumber <= maxExisting) {
-      throw new ManualInvoiceSequenceError(
-        `Cannot set Next SI Number to ${nextSerialNumber} because SI number ${maxExisting} has already been issued. Choose a number greater than ${maxExisting}.`,
-        409
-      );
-    }
 
     const lastIssuedSerialNumber = nextSerialNumber - 1;
     await transaction.manualInvoiceSequence.update({
